@@ -11,7 +11,7 @@ const app = express();
 const ENV = process.env;
 const PORT = ENV.PORT || 5001;
 
-cronjob.start();
+// cronjob.start();
 
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "256kb" }));
