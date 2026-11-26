@@ -18,7 +18,7 @@ body {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-  font-family: 'Baloo 2', 'Fredoka', 'Nunito', system-ui, sans-serif;
+  font-family: 'Baloo 2', 'Fredoka', 'Nunito', 'Trebuchet MS', system-ui, sans-serif;
 }
 
 .tc-root.hidden {
@@ -206,7 +206,7 @@ body.tc-battle #m-hotbar {
   text-align: center;
   background: #1e1006;
   color: #fff3d6;
-  font-family: 'Baloo 2', 'Fredoka', 'Nunito', system-ui, sans-serif;
+  font-family: 'Baloo 2', 'Fredoka', 'Nunito', 'Trebuchet MS', system-ui, sans-serif;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
