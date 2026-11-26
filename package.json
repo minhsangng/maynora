@@ -15,6 +15,7 @@
     "dependencies": {
         "@neondatabase/serverless": "^1.2.1",
         "axios": "^1.21.1",
+        "compression": "^1.8.2",
         "concurrently": "^10.0.7",
         "cors": "^2.8.6",
         "cron": "^4.4.0",
