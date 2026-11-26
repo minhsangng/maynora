@@ -4,6 +4,8 @@
  *  - Vuốt nửa phải màn hình: xoay camera. Chụm 2 ngón: zoom camera (góc nhìn thứ 3).
  *  - Nút: NHẢY (giữ), CHẠY (bật/tắt), ĂN [E], THÁCH ĐẤU [J], ĐỔI GÓC NHÌN [V], RÚT LUI [F] (khi đang đánh).
  *  - Hành trang / Nhiệm vụ / Tạm dừng dùng lại các nút có sẵn ở thanh trên cùng.
+ *  - Luôn chơi ngang: Android khóa ngang (xoay trái/phải đều được, theo cảm biến) sau chạm đầu tiên; iPhone không khóa được
+ *    nên hiện màn chắn "Xoay ngang" khi để dọc (có nút bỏ qua cho người đang khóa xoay màn hình).
  * Các nút gửi sự kiện bàn phím giả lên window nên mọi logic hiện có (main.js, player.js, menus) chạy y như bàn phím.
  * Chỉ bật khi thiết bị là cảm ứng chính (pointer: coarse). Thử trên máy tính: thêm ?touch=1 vào URL.
  */
@@ -34,6 +36,8 @@ function boot() {
   root.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('gesturestart', (e) => e.preventDefault()); // iOS: không zoom cả trang bằng 2 ngón
 
+  const on = (type, fn) => window.addEventListener(type, fn);
+
   // --- phím giả ---------------------------------------------------------------
   const fire = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }));
   const tapKey = (code) => {
@@ -52,6 +56,7 @@ function boot() {
   const setAxis = (x, y) => {
     const p = game()?.player;
     if (p) {
+      p.moveAxis ??= { x: 0, y: 0 }; // nếu quên sửa player.js thì không báo lỗi (chỉ là chưa đi được bằng cần gạt)
       p.moveAxis.x = x;
       p.moveAxis.y = y;
     }
@@ -63,7 +68,6 @@ function boot() {
     if (movePid !== null) return;
     e.preventDefault();
     movePid = e.pointerId;
-    left.setPointerCapture(e.pointerId);
     ox = e.clientX;
     oy = e.clientY;
     base.style.left = `${ox}px`;
@@ -71,7 +75,9 @@ function boot() {
     knob.style.transform = 'translate(0, 0)';
     base.classList.add('on');
   });
-  left.addEventListener('pointermove', (e) => {
+  // pointermove / pointerup nghe ở window rồi lọc theo pointerId: không cần setPointerCapture
+  // (hàm này báo lỗi trên một số trình duyệt như Safari hoặc trình duyệt trong Zalo/Messenger làm nút "chết").
+  on('pointermove', (e) => {
     if (e.pointerId !== movePid) return;
     let dx = e.clientX - ox;
     let dy = e.clientY - oy;
@@ -90,8 +96,8 @@ function boot() {
     base.classList.remove('on');
     setAxis(0, 0);
   };
-  left.addEventListener('pointerup', endMove);
-  left.addEventListener('pointercancel', endMove);
+  on('pointerup', endMove);
+  on('pointercancel', endMove);
 
   // --- xoay camera (nửa phải) + chụm 2 ngón để zoom ---------------------------
   const looks = new Map(); // pointerId -> { x, y }
@@ -102,11 +108,10 @@ function boot() {
   };
   right.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    right.setPointerCapture(e.pointerId);
     looks.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (looks.size === 2) pinch = pinchDist();
   });
-  right.addEventListener('pointermove', (e) => {
+  on('pointermove', (e) => {
     const p = looks.get(e.pointerId);
     if (!p) return;
     const dx = e.clientX - p.x;
@@ -128,8 +133,8 @@ function boot() {
     looks.delete(e.pointerId);
     pinch = 0;
   };
-  right.addEventListener('pointerup', endLook);
-  right.addEventListener('pointercancel', endLook);
+  on('pointerup', endLook);
+  on('pointercancel', endLook);
 
   // --- nút bấm ----------------------------------------------------------------
   const btn = (cls, html) => {
@@ -138,22 +143,33 @@ function boot() {
     root.appendChild(b);
     return b;
   };
+  const pressed = new Map(); // pointerId -> { b, onUp }
   const press = (b, onDown, onUp) => {
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      b.setPointerCapture(e.pointerId);
       b.classList.add('down');
-      onDown?.();
+      pressed.set(e.pointerId, { b, onUp });
+      try {
+        onDown?.();
+      } catch (err) {
+        console.error('[touch] nút lỗi:', err); // một nút lỗi không được làm hỏng các nút khác
+      }
     });
-    const up = () => {
-      if (!b.classList.contains('down')) return;
-      b.classList.remove('down');
-      onUp?.();
-    };
-    b.addEventListener('pointerup', up);
-    b.addEventListener('pointercancel', up);
   };
+  const release = (e) => {
+    const p = pressed.get(e.pointerId);
+    if (!p) return;
+    pressed.delete(e.pointerId);
+    p.b.classList.remove('down');
+    try {
+      p.onUp?.();
+    } catch (err) {
+      console.error('[touch] nút lỗi:', err);
+    }
+  };
+  on('pointerup', release);
+  on('pointercancel', release);
 
   const jump = btn('tc-jump', '<b>⬆</b>NHẢY');
   const run = btn('tc-run', '<b>»</b>CHẠY');
@@ -173,9 +189,6 @@ function boot() {
   press(fight, () => tapKey('KeyJ'));
   press(view, () => tapKey('KeyV'));
   press(retreat, () => tapKey('KeyF'));
-
-  const rotate = h('div', 'tc-rotate', '↻ Xoay ngang màn hình để chơi dễ hơn');
-  root.appendChild(rotate);
 
   // --- thanh nhiệm vụ: mặc định thu gọn; chạm tiêu đề hoặc nút "Nhiệm vụ" để mở / đóng ---
   const TRACK_KEY = 'tc-tracker-open';
@@ -227,11 +240,11 @@ function boot() {
       run.classList.remove('on');
       fire('keyup', 'ShiftLeft');
     }
-    jump.classList.remove('down');
+    for (const p of pressed.values()) p.b.classList.remove('down');
+    pressed.clear();
     fire('keyup', 'Space');
   };
   let wasLive = false;
-  let shownRotate = false;
   setInterval(() => {
     const g = game();
     const playing = !!g && g.status === 'playing' && !g.menus?.active && !g.screens?.active;
@@ -243,11 +256,65 @@ function boot() {
     const live = playing && !battle;
     if (wasLive && !live) releaseAll(); // vào menu / trận đấu: nhả hết phím đang giữ
     wasLive = live;
-    if (playing && !shownRotate) {
-      shownRotate = true;
-      rotate.classList.add('show'); // chỉ thấy khi đang để dọc (xem touch.css)
-      setTimeout(() => rotate.classList.remove('show'), 7000);
-    }
   }, 100);
   window.addEventListener('blur', releaseAll);
+
+  // --- luôn chơi ngang ----------------------------------------------------------
+  // Android (Chrome...): vào toàn màn hình rồi screen.orientation.lock('landscape') = ngang theo cảm biến,
+  // xoay trái hay phải đều được, máy tự lật theo tay người chơi (như Liên Quân). Phải gọi trong lúc người dùng chạm.
+  // iPhone: Safari không cho khóa hướng và không có toàn màn hình -> dùng màn chắn nhắc xoay (bên dưới).
+  const docEl = document.documentElement;
+  const requestFs = docEl.requestFullscreen?.bind(docEl) ?? docEl.webkitRequestFullscreen?.bind(docEl);
+  const inFullscreen = () => !!(document.fullscreenElement ?? document.webkitFullscreenElement);
+  let lastLockTry = -Infinity;
+  const lockLandscape = async () => {
+    const now = Date.now();
+    if (now - lastLockTry < 15000) return; // không nài nỉ liên tục nếu người chơi vừa thoát toàn màn hình
+    lastLockTry = now;
+    try {
+      if (!inFullscreen() && requestFs) await requestFs({ navigationUI: 'hide' });
+    } catch {
+      /* bị từ chối: bỏ qua */
+    }
+    try {
+      await screen.orientation?.lock?.('landscape');
+    } catch {
+      /* trình duyệt không cho khóa (iPhone, hoặc chưa toàn màn hình): bỏ qua */
+    }
+  };
+  // pointerup (không phải pointerdown) mới được tính là "người dùng đã thao tác" với cảm ứng
+  window.addEventListener('pointerup', () => {
+    if (!inFullscreen() || !screen.orientation?.type?.startsWith('landscape')) lockLandscape();
+  });
+  screen.orientation?.addEventListener?.('change', () => {
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 250); // chắc chắn khung 3D đổi kích thước theo hướng mới
+  });
+
+  // màn chắn khi để dọc (nhất là iPhone). Tự tạm dừng để không bị đói/đánh nhau trong lúc chờ xoay.
+  const portraitMQ = window.matchMedia('(orientation: portrait)');
+  const shield = h(
+    'div',
+    'tc-portrait',
+    '<div class="tc-phone"></div><b>Xoay ngang điện thoại để chơi</b>' +
+      '<span>Xoay trái hay phải đều được. Nếu máy không tự xoay, hãy tắt "Khóa xoay màn hình" trong trung tâm điều khiển.</span>' +
+      '<button type="button">Vẫn chơi ở chế độ dọc</button>',
+  );
+  document.body.appendChild(shield);
+  let allowPortrait = false;
+  shield.querySelector('button').addEventListener('click', () => {
+    allowPortrait = true;
+    syncOrientation();
+  });
+  function syncOrientation() {
+    const show = portraitMQ.matches && !allowPortrait;
+    const wasShown = shield.classList.contains('show');
+    shield.classList.toggle('show', show);
+    if (show && !wasShown) {
+      releaseAll();
+      const g = game();
+      if (g?.status === 'playing') g.pause(); // quay lại ngang sẽ thấy màn Tạm dừng, bấm TIẾP TỤC
+    }
+  }
+  portraitMQ.addEventListener?.('change', syncOrientation);
+  syncOrientation();
 }
