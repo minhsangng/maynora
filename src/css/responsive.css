@@ -1,336 +1,346 @@
+/* Giao diện co giãn cho điện thoại: menu (Tạm dừng / Cài đặt / Hướng dẫn / hỏi đáp), màn hình chính, màn tải, Hành trang.
+   Dùng media query theo kích thước nên cũng áp dụng cho cửa sổ trình duyệt nhỏ trên máy tính. Nạp từ touch.js, sau styles.css. */
+
+/* ============ 1. Màn hình ngang thấp (điện thoại xoay ngang, cao ≤ 520px) ============ */
 @media (max-height: 520px) {
-    .mod-ui .pk-dialog {
-        display: flex;
-        flex-direction: column;
-        max-height: calc(100vh - 12px);
-        max-height: calc(100dvh - 12px);
-        padding: 8px 14px 10px;
-        border-radius: 12px;
-    }
 
-    .mod-ui .pk-head {
-        flex: none;
-        align-self: flex-start;
-        margin: -2px 0 6px;
-        padding: 2px 16px 4px;
-        font-size: 16px;
-        border-radius: 10px;
-    }
+  .mod-ui .pk-dialog {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 12px);
+    max-height: calc(100dvh - 12px);
+    padding: 8px 14px 10px;
+    border-radius: 12px;
+  }
 
-    .mod-ui .pk-dialog .pk-sub {
-        flex: none;
-        margin: 0 0 6px;
-        font-size: 12px;
-    }
+  .mod-ui .pk-head {
+    flex: none;
+    align-self: flex-start;
+    margin: -2px 0 6px;
+    padding: 2px 16px 4px;
+    font-size: 16px;
+    border-radius: 10px;
+  }
 
-    .mod-ui .pk-body {
-        flex: 1 1 auto;
-        min-height: 0;
-        overflow-y: auto;
-        gap: 7px;
-        padding: 2px 4px 8px;
-        overscroll-behavior: contain;
-        -webkit-overflow-scrolling: touch;
-    }
+  .mod-ui .pk-dialog .pk-sub {
+    flex: none;
+    margin: 0 0 6px;
+    font-size: 12px;
+  }
 
-    .mod-ui .pk-body:not(:has(.pk-row, .pk-text)) {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 8px 10px;
-        align-content: start;
-    }
+  .mod-ui .pk-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    gap: 7px;
+    padding: 2px 4px 8px;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
 
-    .mod-ui .pk-body:not(:has(.pk-row, .pk-text))>.pk-plank:last-child:nth-child(odd) {
-        grid-column: 1 / -1;
-    }
+  .mod-ui .pk-body:not(:has(.pk-row, .pk-text)) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 10px;
+    align-content: start;
+  }
 
-    .mod-ui .pk-body:has(.pk-row, .pk-text)>.pk-plank:last-child {
-        position: sticky;
-        bottom: 0;
-        z-index: 1;
-    }
+  .mod-ui .pk-body:not(:has(.pk-row, .pk-text))>.pk-plank:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 
-    .mod-ui .pk-plank {
-        min-height: 38px;
-        padding: 4px 16px 7px;
-        font-size: 15px;
-        border-radius: 10px 20px 20px 10px;
-        box-shadow: 0 4px 0 var(--woodd), inset 0 2px 0 rgba(255, 255, 255, .25);
-    }
+  .mod-ui .pk-body:has(.pk-row, .pk-text)>.pk-plank:last-child {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+  }
 
-    .mod-ui .pk-plank small {
-        margin-top: -2px;
-        font-size: 10px;
-    }
+  .mod-ui .pk-plank {
+    min-height: 38px;
+    padding: 4px 16px 7px;
+    font-size: 15px;
+    border-radius: 10px 20px 20px 10px;
+    box-shadow: 0 4px 0 var(--woodd), inset 0 2px 0 rgba(255, 255, 255, .25);
+  }
 
-    .mod-ui .pk-plank.small {
-        min-height: 0;
-        font-size: 13px;
-    }
+  .mod-ui .pk-plank small {
+    margin-top: -2px;
+    font-size: 10px;
+  }
 
-    .mod-ui .pk-row {
-        gap: 8px;
-        padding: 2px 6px;
-        font-size: 14px;
-    }
+  .mod-ui .pk-plank.small {
+    min-height: 0;
+    font-size: 13px;
+  }
 
-    .mod-ui .pk-seg button,
-    .mod-ui .pk-switch {
-        min-height: 32px;
-        padding: 3px 10px 5px;
-        font-size: 13px;
-    }
+  .mod-ui .pk-row {
+    gap: 8px;
+    padding: 2px 6px;
+    font-size: 14px;
+  }
 
-    .mod-ui .pk-text {
-        padding: 0 4px;
-        font-size: 12.5px;
-        line-height: 1.35;
-    }
+  .mod-ui .pk-seg button,
+  .mod-ui .pk-switch {
+    min-height: 32px;
+    padding: 3px 10px 5px;
+    font-size: 13px;
+  }
 
-    .mod-ui .pk-keys {
-        gap: 4px 10px;
-    }
+  .mod-ui .pk-text {
+    padding: 0 4px;
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
 
-    .mod-ui .pk-titlescreen .pk-logo,
-    .mod-ui .pk-loading .pk-logo {
-        left: 4vw;
-        top: 3vh;
-        font-size: min(9.5vw, 19vh, 110px);
-        -webkit-text-stroke: 7px var(--woodd);
-        text-shadow: 0 5px 0 rgba(77, 46, 24, .5);
-    }
+  .mod-ui .pk-keys {
+    gap: 4px 10px;
+  }
 
-    .mod-ui .pk-signs {
-        top: auto;
-        bottom: 6vh;
-        left: 4vw;
-        width: min(560px, 92vw);
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 8px 12px;
-    }
+  .mod-ui .pk-titlescreen .pk-logo,
+  .mod-ui .pk-loading .pk-logo {
+    left: 4vw;
+    top: 3vh;
+    font-size: min(9.5vw, 19vh, 110px);
+    -webkit-text-stroke: 7px var(--woodd);
+    text-shadow: 0 5px 0 rgba(77, 46, 24, .5);
+  }
 
-    .mod-ui .pk-signs .pk-plank:nth-child(n) {
-        transform: none;
-    }
+  .mod-ui .pk-signs {
+    top: auto;
+    bottom: 6vh;
+    left: 4vw;
+    width: min(560px, 92vw);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 12px;
+  }
 
-    .mod-ui .pk-signs .pk-plank.sel,
-    .mod-ui .pk-signs .pk-plank:hover {
-        transform: translateY(-1px);
-    }
+  .mod-ui .pk-signs .pk-plank:nth-child(n) {
+    transform: none;
+  }
 
-    .mod-ui .pk-status,
-    .mod-ui .pk-ver {
-        top: 8px;
-        right: max(10px, env(safe-area-inset-right));
-        padding: 2px 9px 4px;
-        font-size: 11px;
-    }
+  .mod-ui .pk-signs .pk-plank.sel,
+  .mod-ui .pk-signs .pk-plank:hover {
+    transform: translateY(-1px);
+  }
 
-    .mod-ui .pk-titlescreen .pk-note,
-    .mod-ui .pk-loading .pk-note {
-        display: none;
-    }
+  .mod-ui .pk-status,
+  .mod-ui .pk-ver {
+    top: 8px;
+    right: max(10px, env(safe-area-inset-right));
+    padding: 2px 9px 4px;
+    font-size: 11px;
+  }
 
-    .mod-ui .pk-loadbox {
-        left: 4vw;
-        bottom: 5vh;
-        width: min(520px, 92vw);
-        padding: 8px 12px;
-    }
+  .mod-ui .pk-titlescreen .pk-note,
+  .mod-ui .pk-loading .pk-note {
+    display: none;
+  }
 
-    .mod-ui .pk-loadtext {
-        margin-bottom: 4px;
-        font-size: 15px;
-    }
+  .mod-ui .pk-loadbox {
+    left: 4vw;
+    bottom: 5vh;
+    width: min(520px, 92vw);
+    padding: 8px 12px;
+  }
 
-    .mod-ui .pk-loadbox .pk-bar.big {
-        height: 18px;
-    }
+  .mod-ui .pk-loadtext {
+    margin-bottom: 4px;
+    font-size: 15px;
+  }
 
-    .mod-ui .pk-steps {
-        margin-top: 6px;
-        gap: 2px 10px;
-        font-size: 11px;
-    }
+  .mod-ui .pk-loadbox .pk-bar.big {
+    height: 18px;
+  }
 
-    #m-modal {
-        width: min(760px, 96vw);
-        max-height: calc(100vh - 12px);
-        max-height: calc(100dvh - 12px);
-        padding: 8px 12px;
-        border-radius: 12px;
-    }
+  .mod-ui .pk-steps {
+    margin-top: 6px;
+    gap: 2px 10px;
+    font-size: 11px;
+  }
 
-    #m-modal .mm-title {
-        font-size: 18px;
-    }
+  #m-modal {
+    width: min(760px, 96vw);
+    max-height: calc(100vh - 12px);
+    max-height: calc(100dvh - 12px);
+    padding: 8px 12px;
+    border-radius: 12px;
+  }
 
-    #m-modal .mm-sub {
-        margin: -2px 0 6px;
-        font-size: 12px;
-    }
+  #m-modal .mm-title {
+    font-size: 18px;
+  }
 
-    #m-modal .mm-tabs {
-        margin-bottom: 6px;
-    }
+  #m-modal .mm-sub {
+    margin: -2px 0 6px;
+    font-size: 12px;
+  }
 
-    #m-modal .mm-tab {
-        padding: 3px 12px 5px;
-        font-size: 13px;
-    }
+  #m-modal .mm-tabs {
+    margin-bottom: 6px;
+  }
 
-    #m-modal .mm-x {
-        min-width: 40px;
-        min-height: 34px;
-    }
+  #m-modal .mm-tab {
+    padding: 3px 12px 5px;
+    font-size: 13px;
+  }
 
-    #m-modal .mm-cols {
-        gap: 10px;
-    }
+  #m-modal .mm-x {
+    min-width: 40px;
+    min-height: 34px;
+  }
 
-    #m-modal .mm-grid {
-        gap: 6px;
-    }
+  #m-modal .mm-cols {
+    gap: 10px;
+  }
 
-    #m-modal .mm-card {
-        padding: 5px 8px;
-    }
+  #m-modal .mm-grid {
+    gap: 6px;
+  }
 
-    body.touch #m-toasts {
-        top: calc(max(10px, env(safe-area-inset-top)) + 40px);
-    }
+  #m-modal .mm-card {
+    padding: 5px 8px;
+  }
 
-    .m-toast {
-        padding: 4px 14px 6px;
-        font-size: 13px;
-    }
+  body.touch #m-toasts {
+    top: calc(max(10px, env(safe-area-inset-top)) + 40px);
+  }
+
+  .m-toast {
+    padding: 4px 14px 6px;
+    font-size: 13px;
+  }
 }
 
 @media (max-height: 340px) {
-    .mod-ui .pk-plank {
-        min-height: 34px;
-        padding: 3px 14px 6px;
-        font-size: 14px;
-    }
+  .mod-ui .pk-plank {
+    min-height: 34px;
+    padding: 3px 14px 6px;
+    font-size: 14px;
+  }
 
-    .mod-ui .pk-head {
-        font-size: 15px;
-    }
+  .mod-ui .pk-head {
+    font-size: 15px;
+  }
 
-    .mod-ui .pk-signs {
-        gap: 6px 10px;
-        bottom: 4vh;
-    }
+  .mod-ui .pk-signs {
+    gap: 6px 10px;
+    bottom: 4vh;
+  }
 }
 
 @media (max-width: 640px) {
 
-    .mod-ui .pk-dialog,
-    .mod-ui .pk-dialog.wide {
-        width: 96vw;
-    }
+  .mod-ui .pk-dialog,
+  .mod-ui .pk-dialog.wide {
+    width: 96vw;
+  }
 
-    .mod-ui .pk-row {
-        flex-wrap: wrap;
-    }
+  .mod-ui .pk-row {
+    flex-wrap: wrap;
+  }
 
-    .mod-ui .pk-row input[type=range] {
-        min-width: 120px;
-        max-width: none;
-    }
+  .mod-ui .pk-row input[type=range] {
+    min-width: 120px;
+    max-width: none;
+  }
 }
 
 @media (max-width: 480px) {
-    .mod-ui .pk-dialog {
-        display: flex;
-        flex-direction: column;
-        max-height: calc(100vh - 12px);
-        max-height: calc(100dvh - 12px);
-    }
+  .mod-ui .pk-dialog {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 12px);
+    max-height: calc(100dvh - 12px);
+  }
 
-    .mod-ui .pk-head,
-    .mod-ui .pk-dialog .pk-sub {
-        flex: none;
-    }
+  .mod-ui .pk-head,
+  .mod-ui .pk-dialog .pk-sub {
+    flex: none;
+  }
 
-    .mod-ui .pk-body {
-        flex: 1 1 auto;
-        min-height: 0;
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        -webkit-overflow-scrolling: touch;
-    }
+  .mod-ui .pk-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
 
-    .mod-ui .pk-body:has(.pk-row, .pk-text)>.pk-plank:last-child {
-        position: sticky;
-        bottom: 0;
-        z-index: 1;
-    }
+  .mod-ui .pk-body:has(.pk-row, .pk-text)>.pk-plank:last-child {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+  }
 
-    .mod-ui .pk-titlescreen .pk-logo,
-    .mod-ui .pk-loading .pk-logo {
-        top: 11vh;
-    }
+  .mod-ui .pk-titlescreen .pk-logo,
+  .mod-ui .pk-loading .pk-logo {
+    top: 11vh;
+  }
 
-    .mod-ui .pk-keys {
-        grid-template-columns: 1fr;
-        gap: 2px 0;
-    }
+  .mod-ui .pk-keys {
+    grid-template-columns: 1fr;
+    gap: 2px 0;
+  }
 
-    #m-modal .mm-cols,
-    #m-modal .mm-grid {
-        grid-template-columns: 1fr;
-    }
+  #m-modal .mm-cols,
+  #m-modal .mm-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (hover: none) {
-    .mod-ui .pk-plank:hover:not(.sel) {
-        transform: none;
-        box-shadow: 0 5px 0 var(--woodd), inset 0 2px 0 rgba(255, 255, 255, .25);
-    }
 
-    .mod-ui .pk-signs .pk-plank:hover:not(.sel) {
-        transform: none;
-    }
+  .mod-ui .pk-plank:hover:not(.sel) {
+    transform: none;
+    box-shadow: 0 5px 0 var(--woodd), inset 0 2px 0 rgba(255, 255, 255, .25);
+  }
+
+  .mod-ui .pk-signs .pk-plank:hover:not(.sel) {
+    transform: none;
+  }
 }
 
 body.touch #m-modal .mm-hint {
-    display: none;
+  display: none;
 }
 
 .mod-ui .pk-dim {
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
 .pk-keys.tc-help i {
-    font-style: normal;
-    font-weight: 800;
+  font-style: normal;
+  font-weight: 800;
 }
 
 @media (max-width: 640px) and (max-height: 520px) {
-    body.touch #m-hotbar {
-        gap: 4px;
-    }
+  body.touch #m-hotbar {
+    gap: 4px;
+  }
 
-    body.touch #m-hotbar button {
-        padding: 2px 7px 4px;
-        font-size: 11px;
-    }
+  body.touch #m-hotbar button {
+    padding: 2px 7px 4px;
+    font-size: 11px;
+  }
 
-    body.touch #m-vitals {
-        width: 150px;
-        padding: 4px 8px;
-        font-size: 10px;
-    }
+  body.touch #m-vitals {
+    width: 150px;
+    padding: 4px 8px;
+    font-size: 10px;
+  }
 
-    body.touch #m-tracker {
-        width: 150px;
-        padding: 5px 8px;
-        font-size: 10px;
-    }
+  body.touch #m-tracker {
+    width: 150px;
+    padding: 5px 8px;
+    font-size: 10px;
+  }
 
-    body.touch #m-tracker .th {
-        font-size: 11px;
-    }
+  body.touch #m-tracker .th {
+    font-size: 11px;
+  }
+}
+
+.tc-root.tc-stick .tc-hint {
+  opacity: 0;
 }

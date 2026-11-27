@@ -39,7 +39,7 @@ function boot() {
   const root = h('div', 'tc-root hidden');
   document.body.appendChild(root);
   root.addEventListener('contextmenu', (e) => e.preventDefault());
-  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  document.addEventListener('gesturestart', (e) => e.preventDefault()); // iOS: không zoom cả trang bằng 2 ngón
 
   const on = (type, fn) => window.addEventListener(type, fn);
 
@@ -77,6 +77,7 @@ function boot() {
     base.style.top = `${oy}px`;
     knob.style.transform = 'translate(0, 0)';
     base.classList.add('on');
+    root.classList.add('tc-stick');
   });
   on('pointermove', (e) => {
     if (e.pointerId !== movePid) return;
@@ -95,6 +96,7 @@ function boot() {
     if (e.pointerId !== movePid) return;
     movePid = null;
     base.classList.remove('on');
+    root.classList.remove('tc-stick');
     setAxis(0, 0);
   };
   on('pointerup', endMove);
@@ -122,7 +124,7 @@ function boot() {
     if (!pl || pl.locked) return;
     if (looks.size >= 2) {
       const d = pinchDist();
-      if (pinch) pl.armLength = clamp(pl.armLength - (d - pinch) * 0.02, 2, 15);
+      if (pinch) pl.armLength = clamp(pl.armLength - (d - pinch) * 0.02, 2, 15); // giang tay ra = zoom vào
       pinch = d;
       return;
     }
@@ -136,13 +138,14 @@ function boot() {
   on('pointerup', endLook);
   on('pointercancel', endLook);
 
+  // --- nút bấm ----------------------------------------------------------------
   const btn = (cls, html) => {
     const b = h('button', `tc-btn ${cls}`, html);
     b.type = 'button';
     root.appendChild(b);
     return b;
   };
-  const pressed = new Map();
+  const pressed = new Map(); // pointerId -> { b, onUp }
   const press = (b, onDown, onUp) => {
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -152,7 +155,7 @@ function boot() {
       try {
         onDown?.();
       } catch (err) {
-        console.error('[touch] nút lỗi:', err);
+        console.error('[touch] nút lỗi:', err); // một nút lỗi không được làm hỏng các nút khác
       }
     });
   };
@@ -182,13 +185,14 @@ function boot() {
   press(run, () => {
     running = !running;
     run.classList.toggle('on', running);
-    fire(running ? 'keydown' : 'keyup', 'ShiftLeft');
+    fire(running ? 'keydown' : 'keyup', 'ShiftLeft'); // chạy tốn thể lực: bật/tắt, không cần giữ
   });
   press(eat, () => tapKey('KeyE'));
   press(fight, () => tapKey('KeyJ'));
   press(view, () => tapKey('KeyV'));
   press(retreat, () => tapKey('KeyF'));
 
+  // --- thanh nhiệm vụ: mặc định thu gọn; chạm tiêu đề hoặc nút "Nhiệm vụ" để mở / đóng ---
   const TRACK_KEY = 'tc-tracker-open';
   let trackerOpen = false;
   try {
@@ -201,7 +205,7 @@ function boot() {
     'click',
     (e) => {
       if (!e.target.closest?.('#m-tracker .th, #m-hotbar [data-a="quests"]')) return;
-      e.stopPropagation();
+      e.stopPropagation(); // chặn kiểu "chi tiết" cũ (quá to với màn hình điện thoại)
       trackerOpen = !trackerOpen;
       try {
         localStorage.setItem(TRACK_KEY, trackerOpen ? '1' : '0');
@@ -213,6 +217,7 @@ function boot() {
     true,
   );
 
+  // --- bảng HƯỚNG DẪN: thay các dòng "phím" bằng thao tác cảm ứng --------------------
   const TOUCH_HELP = [
     ['Cần gạt trái', 'Di chuyển (chạm ở nửa trái màn hình)'],
     ['Vuốt phải', 'Nhìn xung quanh · chụm 2 ngón để zoom'],
@@ -232,6 +237,7 @@ function boot() {
   };
   new MutationObserver(fixHelp).observe(document.body, { childList: true, subtree: true });
 
+  // --- giữ màn hình sáng khi chơi ---------------------------------------------
   let wake = null;
   const keepAwake = async () => {
     try {
@@ -244,10 +250,12 @@ function boot() {
     if (!wake || wake.released) keepAwake();
   });
 
+  // --- hiện / ẩn theo trạng thái game ----------------------------------------
   const releaseAll = () => {
     setAxis(0, 0);
     movePid = null;
     base.classList.remove('on');
+    root.classList.remove('tc-stick');
     looks.clear();
     pinch = 0;
     if (running) {
@@ -264,24 +272,28 @@ function boot() {
     const g = game();
     const playing = !!g && g.status === 'playing' && !g.menus?.active && !g.screens?.active;
     const battle = playing && !!g.battle?.active;
-    if (document.pointerLockElement) document.exitPointerLock?.();
+    if (document.pointerLockElement) document.exitPointerLock?.(); // đang bị khóa từ trước thì nhả ra
     root.classList.toggle('hidden', !playing);
     applyTracker();
     root.classList.toggle('battle', battle);
     document.body.classList.toggle('tc-battle', battle);
     const live = playing && !battle;
-    if (wasLive && !live) releaseAll();
+    if (wasLive && !live) releaseAll(); // vào menu / trận đấu: nhả hết phím đang giữ
     wasLive = live;
   }, 100);
   window.addEventListener('blur', releaseAll);
 
+  // --- luôn chơi ngang ----------------------------------------------------------
+  // Android (Chrome...): vào toàn màn hình rồi screen.orientation.lock('landscape') = ngang theo cảm biến,
+  // xoay trái hay phải đều được, máy tự lật theo tay người chơi (như Liên Quân). Phải gọi trong lúc người dùng chạm.
+  // iPhone: Safari không cho khóa hướng và không có toàn màn hình -> dùng màn chắn nhắc xoay (bên dưới).
   const docEl = document.documentElement;
   const requestFs = docEl.requestFullscreen?.bind(docEl) ?? docEl.webkitRequestFullscreen?.bind(docEl);
   const inFullscreen = () => !!(document.fullscreenElement ?? document.webkitFullscreenElement);
   let lastLockTry = -Infinity;
   const lockLandscape = async () => {
     const now = Date.now();
-    if (now - lastLockTry < 15000) return;
+    if (now - lastLockTry < 15000) return; // không nài nỉ liên tục nếu người chơi vừa thoát toàn màn hình
     lastLockTry = now;
     try {
       if (!inFullscreen() && requestFs) await requestFs({ navigationUI: 'hide' });
@@ -294,6 +306,7 @@ function boot() {
       /* trình duyệt không cho khóa (iPhone, hoặc chưa toàn màn hình): bỏ qua */
     }
   };
+  // pointerup (không phải pointerdown) mới được tính là "người dùng đã thao tác" với cảm ứng
   window.addEventListener('pointerup', () => {
     if (!inFullscreen() || !screen.orientation?.type?.startsWith('landscape')) lockLandscape();
   });
@@ -301,6 +314,7 @@ function boot() {
     setTimeout(() => window.dispatchEvent(new Event('resize')), 250); // chắc chắn khung 3D đổi kích thước theo hướng mới
   });
 
+  // màn chắn khi để dọc (nhất là iPhone). Tự tạm dừng để không bị đói/đánh nhau trong lúc chờ xoay.
   const portraitMQ = window.matchMedia('(orientation: portrait)');
   const shield = h(
     'div',
@@ -322,7 +336,7 @@ function boot() {
     if (show && !wasShown) {
       releaseAll();
       const g = game();
-      if (g?.status === 'playing') g.pause();
+      if (g?.status === 'playing') g.pause(); // quay lại ngang sẽ thấy màn Tạm dừng, bấm TIẾP TỤC
     }
   }
   portraitMQ.addEventListener?.('change', syncOrientation);
