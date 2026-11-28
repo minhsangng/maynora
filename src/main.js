@@ -20,6 +20,7 @@ import { CloudClient } from './cloud';
 import { SaveManager } from './store';
 import { loadSettings, saveSettings } from './settings';
 import './touch';
+import './titlescene.js';
 
 const GAME_TITLE = 'MAYNORA'; // tên game hiện ở màn hình tải và menu chính
 const GAME_VERSION = 'v0.3';
@@ -576,6 +577,8 @@ async function start() {
 
   // Tiện cho việc thử nghiệm: mở console (F12), ví dụ game.giveMod('quy_ti'), game.nextIsland(), game.setTier(0)
   window.game = {
+    scene,
+    camera,
     state,
     quests,
     battle,
