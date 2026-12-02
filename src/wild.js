@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WATER_LEVEL } from './terrain';
+import { audio } from './audio';
 
 const DEFAULTS = {
   max: 6, // số mod hoang dã tối đa cùng lúc
@@ -11,6 +12,7 @@ const DEFAULTS = {
   noticeDist: 10, // player lại gần trong khoảng này thì mod đứng lại nhìn
 };
 
+/** Sinh, điều khiển và thu dọn các mod hoang dã xung quanh player. */
 export class WildSpawner {
   constructor({ scene, terrain, library, camera, effects, levelProvider, config = {} }) {
     this.scene = scene;
@@ -28,12 +30,14 @@ export class WildSpawner {
     this.setPool(null);
   }
 
+  /** Chỉ cho các mod có id trong `ids` xuất hiện (null = tất cả mod có wildWeight > 0). */
   setPool(ids) {
     let pool = this.library.defs.filter((d) => (d.wildWeight ?? 0) > 0 && (!ids || ids.includes(d.id)));
     if (pool.length === 0) pool = this.library.defs.filter((d) => (d.wildWeight ?? 0) > 0);
     this.pool = pool;
   }
 
+  /** Xoá hết mod hoang dã (khi chuyển đảo). */
   clear() {
     for (const a of this.list) a.dispose();
     this.list = [];
@@ -51,7 +55,7 @@ export class WildSpawner {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const a = this.list[i];
       a.update(dt);
-      if (a.engaged) continue;
+      if (a.engaged) continue; // đang trong trận đấu: do BattleSystem điều khiển
       const dx = playerPos.x - a.group.position.x;
       const dz = playerPos.z - a.group.position.z;
       const dist = Math.hypot(dx, dz);
@@ -87,6 +91,7 @@ export class WildSpawner {
         const nx = p.x + (tx / d) * step;
         const nz = p.z + (tz / d) * step;
         if (this.terrain.height(nx, nz) < WATER_LEVEL + 0.3) {
+          // không lội xuống nước
           ai.target = null;
           ai.wait = 1;
           a.moving = false;
@@ -134,11 +139,11 @@ export class WildSpawner {
       const x = pp.x + Math.cos(ang) * r;
       const z = pp.z + Math.sin(ang) * r;
       const h = this.terrain.height(x, z);
-      if (h < WATER_LEVEL + 1.2) continue;
+      if (h < WATER_LEVEL + 1.2) continue; // chỉ trên cạn
       const slope =
         Math.abs(this.terrain.height(x + 1.5, z) - h) + Math.abs(this.terrain.height(x, z + 1.5) - h);
-      if (slope > 2) continue;
-      
+      if (slope > 2) continue; // không đứng trên sườn quá dốc
+      // Ưu tiên chỗ ngoài tầm nhìn để mod không "hiện ra" ngay trước mắt
       this.tmpVec.set(x, h + 0.8, z);
       if (i < 8 && this.frustum.containsPoint(this.tmpVec)) continue;
       this.spawnAt(def, x, h, z);
@@ -156,9 +161,13 @@ export class WildSpawner {
     actor.spawnIn();
     this.scene.add(actor.group);
     this.effects.ring(actor.group.position, def.color ?? 0xffffff, 1.5);
+    this.effects.spawnPuff?.(actor.group.position, def.color ?? 0x9be28a); // bụi lá bốc lên khi mod xuất hiện
+    audio.play('spawn_wild', { pos: actor.group.position });
+    audio.cry(def.voice, 'spawn', actor.group.position); // tiếng kêu nhỏ từ xa (nhỏ dần theo khoảng cách)
     this.list.push(actor);
   }
 
+  /** Mod hoang dã gần nhất trong phạm vi `range` mét (bỏ qua con đang đánh / đã gục). */
   nearest(pos, range) {
     let best = null;
     let bestD = range;
@@ -173,6 +182,7 @@ export class WildSpawner {
     return best;
   }
 
+  /** Gỡ khỏi danh sách hoang dã (khi bị đánh bại). Việc dọn dẹp giao cho Effects.adopt. */
   release(actor) {
     const i = this.list.indexOf(actor);
     if (i >= 0) this.list.splice(i, 1);

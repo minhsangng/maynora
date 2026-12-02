@@ -1,3 +1,5 @@
+import { audio } from './audio';
+
 function el(tag, parent, cls, html) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -77,8 +79,25 @@ export class UI {
     this.modalEl = el('div', this.root, 'hidden');
     this.modalEl.id = 'm-modal';
 
+    // lớp chớp màu toàn màn hình (bị đánh, chí mạng, kỹ năng lửa...): ui.flash(màu, độ mạnh)
+    this.flashEl = el('div', this.root);
+    this.flashEl.id = 'm-flash';
+    this.doneTitles = null; // nhiệm vụ đã xong ở lần cập nhật trước (để nhận biết nhiệm vụ vừa hoàn thành)
+
     this.fadeEl = el('div', this.root);
     this.fadeEl.id = 'm-fade';
+  }
+
+  /** Chớp một lớp màu ở viền màn hình rồi mờ dần. strength 0..1. */
+  flash(color = '#ff3b30', strength = 0.4, ms = 450) {
+    const f = this.flashEl;
+    if (!f) return;
+    f.style.setProperty('--fc', color);
+    f.style.setProperty('--fs', String(Math.min(1, strength)));
+    f.style.setProperty('--fd', `${ms}ms`);
+    f.classList.remove('go');
+    void f.offsetWidth; // khởi động lại animation
+    f.classList.add('go');
   }
 
   // ---------------------------------------------------------------- thể lực / độ đói
@@ -102,6 +121,7 @@ export class UI {
   // ---------------------------------------------------------------- thông báo
 
   toast(text, ms = 3500) {
+    audio.play('toast');
     const t = el('div', this.toasts, 'm-toast', keycaps(text));
     requestAnimationFrame(() => t.classList.add('show'));
     setTimeout(() => {
@@ -143,6 +163,13 @@ export class UI {
     box.style.visibility = a ? 'visible' : 'hidden';
     if (!a) return;
     const pct = Math.max(0, (a.hp / a.maxHp) * 100);
+    if (box._hp != null && a.hp < box._hp) {
+      // vừa mất máu: thanh rung nhẹ
+      box.classList.remove('pk-shake');
+      void box.offsetWidth;
+      box.classList.add('pk-shake');
+    }
+    box._hp = a.hp;
     box.querySelector('.nm').textContent = a.tag;
     const bar = box.querySelector('i');
     bar.style.width = pct + '%';
@@ -183,6 +210,15 @@ export class UI {
     if (html === this.trackerHtml) return;
     this.trackerHtml = html;
     this.trackerEl.innerHTML = html;
+    // nhiệm vụ vừa hoàn thành: nhấp nháy + âm thanh (lần cập nhật đầu tiên chỉ ghi nhận, không kêu)
+    const doneNow = new Set([...snap.starter, ...snap.island.quests].filter((q) => q.done).map((q) => q.title));
+    if (this.doneTitles && [...doneNow].some((t) => !this.doneTitles.has(t))) {
+      audio.play('quest');
+      this.trackerEl.classList.remove('pk-pulse');
+      void this.trackerEl.offsetWidth;
+      this.trackerEl.classList.add('pk-pulse');
+    }
+    this.doneTitles = doneNow;
   }
 
   toggleTrackerExpanded() {

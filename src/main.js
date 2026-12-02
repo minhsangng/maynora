@@ -3,27 +3,35 @@ import { ChunkManager, TerrainGenerator, WATER_LEVEL } from './terrain';
 import { Player } from './player';
 import { PropScatter, loadFirstMaterial } from './props';
 import { createWater, loadWaterNormal } from './water';
-import { ModLibrary, MOD_DEFS, Effects } from './mods';
+import { ModLibrary, MOD_DEFS } from './mods';
+import { Vfx } from './vfx';
 import { WildSpawner } from './wild';
 import { GameState, QuestManager } from './quests';
 import { BattleSystem } from './battle';
 import { ISLAND_DEFS, Landmarks } from './islands';
 import { Survival } from './survival';
-import { FOOD_INFO } from './fooddefs';
+import { FOOD_INFO, ITEM_DEFS } from './fooddefs';
 import { TIERS, chunkConfig } from './quality';
 import { ItemLibrary } from './items';
 import { Drops } from './drops';
 import { Menus } from './menus';
+import { Preview } from './preview';
+import { Seashell } from './seashell';
 import { UI } from './ui';
 import { Screens } from './screens';
-import { CloudClient } from './cloud';
+import { CloudClient, CloudError, describeError } from './cloud';
 import { SaveManager } from './store';
 import { loadSettings, saveSettings } from './settings';
-import './touch';
-import './titlescene.js';
+import { audio } from './audio';
+import { boot, showFatal, resetAllData } from './boot';
+import { getStorage } from './storage';
 
-const GAME_TITLE = 'MAYNORA'; // tên game hiện ở màn hình tải và menu chính
-const GAME_VERSION = 'v0.3';
+const GAME_TITLE = 'MAYNORA'; // tên game hiện ở màn hình tải và menu chính (tự co chữ cho vừa màn hình)
+const GAME_VERSION = 'v0.4';
+
+// Ghi lại mọi lỗi chưa bắt được vào nhật ký khởi động (xem ở nút "Chi tiết" của màn hình tải)
+window.addEventListener('error', (e) => boot.note(`Lỗi chưa bắt: ${e.message}`));
+window.addEventListener('unhandledrejection', (e) => boot.note(`Promise lỗi: ${e.reason?.message ?? e.reason}`));
 
 // --- Đảo ----------------------------------------------------------------
 // Danh sách đảo, kích thước, nhiệm vụ của từng đảo chỉnh trong islands.js.
@@ -36,7 +44,8 @@ const TELEPORT_DELAY = 5; // giây chờ sau khi xong hết nhiệm vụ đảo 
 const CHUNK_SIZE = 64;
 const FOG_NEAR = 0.55; // sương mù tính theo tỉ lệ tầm nhìn: NEAR càng lớn thì càng ít mờ
 const FOG_FAR = 0.95;
-const settings = loadSettings(globalThis.localStorage, TIERS.length - 1); // cài đặt RIÊNG của máy này
+const storage = getStorage(); // localStorage nếu dùng được, không thì bộ nhớ tạm (game vẫn chạy)
+const settings = loadSettings(storage, TIERS.length - 1); // cài đặt RIÊNG của máy này
 let tierIndex = settings.tier;
 // Khử răng cưa chỉ bật ở mức Cao trở lên trên màn hình thường (màn hình độ phân giải cao không cần)
 const ANTIALIAS = window.devicePixelRatio < 1.5 && tierIndex >= 2;
@@ -64,12 +73,12 @@ const PLAYER_OPTS = {
     jump: 'T-Pose.001',
     chill: 'Sleeping Idle',
     attack: 'T-Pose.001',
-    summon: 'Tender Placement', // animation khi triệu hồi mod lúc thách đấu
+    summon: 'Tender Placement', // animation khi triệu hồi mod lúc thách đấu (Ốc Vọng Tinh + cổng sao: seashell.js)
   },
 };
 
 // --- Mod hoang dã & thách đấu -------------------------------------------
-// Danh sách mod (model, chỉ số, chiêu, animation) chỉnh trong mods.js; nhiệm vụ nhận mod chỉnh trong quests.js.
+// Danh sách mod (model, chỉ số, chiêu, animation) chỉnh trong mods.js; cân bằng chiến đấu trong balance.js.
 const CHALLENGE_RANGE = 9; // mét: lại gần mod trong phạm vi này mới nhấn J được
 const WILD = {
   max: 6, // số mod hoang dã tối đa cùng lúc (mức chất lượng sẽ ghi đè)
@@ -136,7 +145,12 @@ function arrowTo(player, tx, tz) {
   return ARROWS[((Math.round(rel / (Math.PI / 4)) % 8) + 8) % 8];
 }
 
+// Kiểm tra dữ liệu đăng ký / đăng nhập ở máy (máy chủ kiểm tra lại lần nữa)
+const NAME_RE = /^[\p{L}\p{N}_-]{3,20}$/u;
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+
 async function start() {
+  boot.note('Bắt đầu khởi động game');
   const ui = new UI();
   ui.setDebugVisible(settings.debug);
   ui.setHudVisible(false); // HUD chỉ hiện khi đã vào game
@@ -147,8 +161,10 @@ async function start() {
     { id: 'items', label: 'Vật phẩm' },
     { id: 'mods', label: 'Mod' },
     { id: 'player', label: 'Nhân vật' },
+    { id: 'shell', label: 'Ốc Vọng Tinh' },
     { id: 'island', label: 'Dựng đảo' },
   ]);
+  screens.watchBoot(boot); // hiện file đang tải, dung lượng, nhật ký ở nút "Chi tiết"
 
   // Lỗi runtime hiện thẳng lên màn hình (đỡ phải mở console mới biết)
   let errorToasts = 0;
@@ -174,7 +190,35 @@ async function start() {
   };
   const releaseLock = () => document.exitPointerLock?.();
 
-  // --- Dữ liệu người chơi: đọc bản trong máy ngay; chế độ server chọn ở menu chính ---
+  // --- Âm thanh: trình duyệt chỉ cho phát sau thao tác đầu tiên của người dùng ---
+  const applyAudio = () => audio.setVolumes({ master: settings.master, music: settings.music, sfx: settings.sfx, muted: settings.muted });
+  applyAudio();
+  const unlockAudio = () => {
+    if (!audio.unlocked && audio.unlock()) screens.setAudioHint(false);
+  };
+  window.addEventListener('pointerdown', unlockAudio, { capture: true });
+  window.addEventListener('keydown', unlockAudio, { capture: true });
+
+  // Tải quá lâu không có byte nào mới: cho người chơi chọn thay vì treo mãi
+  screens.onStuck = async () => {
+    releaseLock();
+    boot.note('Tải bị đứng: hỏi người chơi');
+    const choice = await screens.confirm({
+      title: 'TẢI QUÁ LÂU',
+      message: 'Mạng chậm hoặc file model quá lớn. Bạn có thể chờ thêm, hoặc bỏ qua các model chưa tải xong (dùng hình tạm) để vào game ngay.',
+      buttons: [
+        { label: 'ĐỢI THÊM', value: 'wait', primary: true },
+        { label: 'BỎ QUA MODEL, VÀO GAME', value: 'skip' },
+        { label: 'XOÁ DỮ LIỆU GAME & TẢI LẠI', value: 'reset', danger: true },
+      ],
+      cancelValue: 'wait',
+    });
+    if (choice === 'skip') boot.skipAll();
+    else if (choice === 'reset') resetAllData(storage);
+    else screens.rearmStuck(40000);
+  };
+
+  // --- Dữ liệu người chơi: mỗi tài khoản (và chế độ offline) có bản lưu riêng trong máy ---
   const summary = (d) => {
     const t = d?.savedAt > 1 ? new Date(d.savedAt).toLocaleString('vi-VN') : 'không rõ';
     return `${d?.party?.length ?? 0} mod · ${ISLANDS[d?.islandIndex ?? 0]?.name ?? 'đảo ?'} · ${t}`;
@@ -183,29 +227,63 @@ async function start() {
     releaseLock(); // cần chuột để bấm nút
     return screens.confirm({
       title: 'DỮ LIỆU KHÁC NHAU',
-      message: `<b>Máy này:</b> ${summary(local)}<br><b>Server:</b> ${summary(remote)}<br>Bạn muốn giữ bản nào?`,
+      message: `Tài khoản này vừa được lưu từ thiết bị khác.<br><b>Máy này:</b> ${summary(local)}<br><b>Đám mây:</b> ${summary(remote)}<br>Bạn muốn giữ bản nào?`,
       buttons: [
-        { label: 'DÙNG BẢN SERVER', value: 'remote', primary: true },
+        { label: 'DÙNG BẢN ĐÁM MÂY', value: 'remote', primary: true },
         { label: 'GIỮ BẢN TRONG MÁY', value: 'local' },
       ],
       cancelValue: 'remote',
     });
   };
-  const cloud = new CloudClient();
+  const askImportOffline = (off) => {
+    releaseLock();
+    return screens.confirm({
+      title: 'DÙNG TIẾN TRÌNH OFFLINE?',
+      message: `Tài khoản này chưa có dữ liệu. Bạn đang có tiến trình chơi offline: ${summary(off)}.<br>Dùng tiến trình đó cho tài khoản này?`,
+      buttons: [
+        { label: 'DÙNG TIẾN TRÌNH OFFLINE', value: true, primary: true },
+        { label: 'BẮT ĐẦU MỚI', value: false },
+      ],
+      cancelValue: false,
+    });
+  };
+  const cloud = new CloudClient({ storage });
   const state = new GameState();
-  const store = new SaveManager({ state, cloud, askConflict });
+  const store = new SaveManager({ state, cloud, storage, askConflict });
+  store.useSlot(cloud.session ? cloud.session.pid : 'offline'); // thiết bị đã đăng nhập thì dùng ô lưu của tài khoản đó
+  let loaded = { slot: store.slot, savedAt: 0 }; // bản đang nằm trong bộ nhớ lấy từ ô nào
   const local = store.readLocal();
-  if (local) state.hydrate(local);
+  if (local) {
+    state.hydrate(local);
+    loaded.savedAt = local.savedAt ?? 0;
+  }
   if (!ISLANDS[state.islandIndex]) state.setIsland(0, true);
   screens.stepDone('save');
+  boot.note(`Đã nạp bản lưu (ô: ${store.slot})`);
+
   let cloudInfo = 'checking'; // 'checking' | 'ready' | 'nodb' | 'none'
-  const cloudText = () =>
-    ({ checking: '☁ Server: đang kiểm tra...', ready: '☁ Server: sẵn sàng', nodb: '☁ Server: chưa cấu hình CSDL', none: '☁ Server: không có máy chủ (chơi offline)' })[cloudInfo];
+  const cloudText = () => {
+    const base = { checking: '☁ Máy chủ: đang kiểm tra...', ready: '☁ Máy chủ: sẵn sàng', nodb: '☁ Máy chủ: chưa cấu hình CSDL', none: '☁ Máy chủ: không có (chỉ chơi offline)' }[cloudInfo];
+    const s = cloud.session;
+    return s ? `${base} · Tài khoản: ${s.name}` : base;
+  };
   cloud
     .ping()
     .then((r) => (cloudInfo = r.db ? 'ready' : 'nodb'))
     .catch(() => (cloudInfo = 'none'))
     .finally(() => screens.setTitleStatus(cloudText()));
+  if (cloud.session) {
+    // Kiểm tra phiên đã lưu còn dùng được không (hết hạn / bị thu hồi thì yêu cầu đăng nhập lại; mất mạng thì giữ nguyên)
+    cloud
+      .restore()
+      .then(() => screens.setTitleStatus(cloudText()))
+      .catch((err) => {
+        if (err.status === 401 && status === 'title') {
+          ui.toast('Phiên đăng nhập đã hết hạn, hãy đăng nhập lại.', 5000);
+          openTitle();
+        }
+      });
+  }
 
   const terrain = new TerrainGenerator(ISLANDS[state.islandIndex]);
   const props = new PropScatter(terrain, CHUNK_SIZE); // danh sách model cây/đá/cỏ chỉnh trong propdefs.js
@@ -213,12 +291,18 @@ async function start() {
   player.sensitivity = settings.sens;
   scene.add(player.body);
   const survival = new Survival(state); // thể lực + độ đói
-  survival.onMessage = (text) => ui.toast(text, 4000);
+  survival.onMessage = (text) => {
+    ui.toast(text, 4000);
+    audio.play('warn');
+  };
   player.survival = survival;
   const library = new ModLibrary(MOD_DEFS);
   const items = new ItemLibrary(); // model trái cây + chiến lợi phẩm (fooddefs.js)
+  const shell = new Seashell(); // Ốc Vọng Tinh: vật phẩm triệu hồi mod (seashell.js)
 
-  // Tải model TRƯỚC khi tạo chunk đầu tiên (chunk cần model để rải); mỗi xong 1 bước thì tick trên màn hình tải
+  // Tải model TRƯỚC khi tạo chunk đầu tiên (chunk cần model để rải); mỗi xong 1 bước thì tick trên màn hình tải.
+  // Mỗi file tự có hết giờ khi đứng im (loader.js) và rơi về hình tạm, nên không bao giờ treo vô hạn.
+  boot.note('Nạp model...');
   const step = (id, p) => p.then((r) => (screens.stepDone(id), r));
   const [waterMat, waterNormal] = await Promise.all([
     WATER_MODEL ? loadFirstMaterial(WATER_MODEL) : null,
@@ -227,7 +311,11 @@ async function start() {
     step('player', player.loadModel(PLAYER_MODEL, PLAYER_OPTS)),
     step('mods', library.load()),
     step('items', items.load()),
+    step('shell', shell.load()),
   ]);
+  boot.note('Nạp model xong');
+  player.body.updateMatrixWorld(true);
+  shell.attach(player); // gắn ốc vào bàn tay phải (hoặc trước ngực nếu model không có xương tay)
 
   let tier = TIERS[tierIndex];
   // Chunk được dựng trong Web Worker; cây/đá/cỏ gộp thành vài InstancedMesh dùng chung (ít draw call)
@@ -243,8 +331,20 @@ async function start() {
   player.walkable = (x, z) => terrain.height(x, z) > WATER_LEVEL - MAX_WADE_DEPTH;
   player.onBlocked = () => ui.toast('Biển quá sâu! Hoàn thành mọi nhiệm vụ của đảo để được dịch chuyển sang đảo khác.');
 
+  // --- Hiệu ứng hình ảnh + âm thanh cho chuyển động của người chơi -------------
+  const effects = new Vfx(scene, camera, { ui });
+  player.onStep = (run) => {
+    const h = terrain.height(player.position.x, player.position.z);
+    audio.play('step', { run, surface: h < WATER_LEVEL + 1.6 ? 'sand' : 'grass' });
+    if (run) effects.dust(player.position, 1);
+  };
+  player.onJump = () => audio.play('jump');
+  player.onLand = (power) => {
+    audio.play('land', { power });
+    effects.dust(player.position, 4 + Math.round(power * 6));
+  };
+
   // --- Mod / nhiệm vụ / thách đấu ---------------------------------------
-  const effects = new Effects(scene);
   const wild = new WildSpawner({
     scene,
     terrain,
@@ -256,26 +356,37 @@ async function start() {
   });
   const landmarks = new Landmarks(scene, terrain);
   const drops = new Drops(scene, items, terrain); // vật phẩm rơi sau khi thắng
+  drops.onSpawn = (id, pos) => {
+    audio.play('drop', { pos });
+    effects.pickup(pos, ITEM_DEFS[id]?.color ?? 0xffe9a0);
+  };
   const quests = new QuestManager(state, {
-    onComplete: (q, entry) =>
-      ui.toast(`Hoàn thành "${q.title}"! Nhận mod tân thủ: ${library.def(entry.id)?.name ?? entry.id}`, 5000),
-    onIslandQuest: (q, lead) =>
-      ui.toast(`Nhiệm vụ đảo "${q.title}" hoàn thành!${lead ? ` ${library.def(lead.id)?.name ?? lead.id} lên Lv ${lead.level}` : ''}`, 5000),
+    onComplete: (q, entry) => ui.toast(`Hoàn thành "${q.title}"! Nhận mod tân thủ: ${library.def(entry.id)?.name ?? entry.id}`, 5000),
+    onIslandQuest: (q, lead) => {
+      ui.toast(`Nhiệm vụ đảo "${q.title}" hoàn thành!${lead ? ` ${library.def(lead.id)?.name ?? lead.id} lên Lv ${lead.level}` : ''}`, 5000);
+      effects.levelUp(player.position);
+      audio.play('levelup');
+    },
   });
-  const battle = new BattleSystem({ scene, camera, player, terrain, library, effects, ui, state, wild, drops });
+  const battle = new BattleSystem({ scene, camera, player, terrain, library, effects, ui, state, wild, drops, shell });
 
   // --- Mức chất lượng + tự điều chỉnh -------------------------------------
   let pixelRatio = 1;
   let ratioMax = 1;
   let ratioMin = 1;
   let graceUntil = performance.now() + 10000; // bỏ qua FPS lúc mới vào (biên dịch shader, nạp chunk đầu)
+  const setRatio = (r) => {
+    pixelRatio = r;
+    renderer.setPixelRatio(r);
+    effects.resize(window.innerHeight * r, camera.fov); // kích thước hạt hiệu ứng theo độ phân giải thật
+  };
+  window.addEventListener('resize', () => effects.resize(window.innerHeight * pixelRatio, camera.fov));
   function applyTier(i, opts = {}) {
     tierIndex = Math.max(0, Math.min(TIERS.length - 1, i));
     tier = TIERS[tierIndex];
     ratioMax = Math.min(tier.pixelRatio, window.devicePixelRatio);
     ratioMin = Math.max(0.7, ratioMax * 0.8);
-    pixelRatio = ratioMax;
-    renderer.setPixelRatio(pixelRatio);
+    setRatio(ratioMax);
     chunks.configure(chunkConfig(tier)); // đổi cấu hình thì dựng lại chunk (tự động)
     scene.fog.near = chunks.viewDistance * FOG_NEAR;
     scene.fog.far = chunks.viewDistance * FOG_FAR;
@@ -283,8 +394,9 @@ async function start() {
     camera.updateProjectionMatrix();
     water.setSimple(tier.simpleWater);
     wild.cfg.max = tier.wildMax;
+    effects.setDensity(tier.vfx ?? 1);
     settings.tier = tierIndex;
-    saveSettings(settings);
+    saveSettings(settings, storage);
     graceUntil = performance.now() + 8000;
     if (!opts.silent) ui.toast(`Chất lượng: ${tier.name}${opts.auto ? ' (tự hạ vì FPS thấp)' : ''}`, 3000);
   }
@@ -293,6 +405,7 @@ async function start() {
   // --- Đảo ---------------------------------------------------------------
   /** Nạp đảo `index`: dọn sạch đảo cũ (chunk, mod hoang dã, hải đăng) rồi dựng đảo mới quanh điểm xuất phát. */
   async function enterIsland(index) {
+    boot.note(`Dựng đảo ${index}`);
     const def = ISLANDS[index];
     const next = ISLANDS[(index + 1) % ISLANDS.length];
     terrain.setIsland(def); // đổi địa hình tại chỗ: player, chunks, props, wild... vẫn dùng chung đối tượng này
@@ -307,6 +420,9 @@ async function start() {
       state.island.stats.landmarks = state.island.visited.length;
       state.save();
       ui.toast(`Đã thắp sáng hải đăng (${state.island.visited.length}/${landmarks.count})`);
+      audio.play('beacon');
+      effects.pillar(player.position, 0xffd54a, 16, 1.4);
+      effects.sparks({ x: player.position.x, y: player.position.y + 1, z: player.position.z }, 0xffe27a, 30, 8);
     });
     quests.setIsland(def, next);
 
@@ -319,8 +435,10 @@ async function start() {
     if (transitioning) return;
     transitioning = true;
     player.locked = true;
-    menus.close();
+    menus.close(true);
     const nextIndex = (state.islandIndex + 1) % ISLANDS.length;
+    audio.play('teleport');
+    effects.teleportSwirl(player.position);
     await ui.fade(true, 900, `Đang dịch chuyển tới ${ISLANDS[nextIndex].name}...`);
     state.setIsland(nextIndex, true);
     await enterIsland(nextIndex);
@@ -332,12 +450,14 @@ async function start() {
     graceUntil = performance.now() + 6000;
   }
 
-  // --- Hành trang (mod + vật phẩm) và hộp chọn mod ra trận ------------------
+  // --- Hành trang (mod + vật phẩm, có khung xem model 3D) và hộp chọn mod ra trận ---
+  const preview = new Preview({ library, items });
   const menus = new Menus({
     ui,
     state,
     library,
     survival,
+    preview,
     canOpen: () => status === 'playing' && !battle.active && !transitioning,
     setLock: (on) => {
       if (on) player.locked = true;
@@ -345,6 +465,12 @@ async function start() {
     },
   });
   ui.modalEl.onclick = (e) => menus.click(e.target); // chuột: click thẻ mod / vật phẩm / nút
+  let lastHover = null;
+  ui.modalEl.onmouseover = (e) => {
+    const t = e.target?.closest?.('[data-a]');
+    if (t && t !== lastHover) audio.play('hover');
+    lastHover = t ?? null;
+  };
   menus.onClose = () => {
     if (status === 'paused') openPauseMenu(); // mở hành trang từ menu tạm dừng thì đóng xong quay lại menu đó
   };
@@ -367,6 +493,22 @@ async function start() {
 
   // --- Menu chính / tạm dừng / cài đặt -------------------------------------
   function openSettings() {
+    const pct = (v) => `${Math.round(v * 100)}%`;
+    const vol = (label, key) => ({
+      type: 'slider',
+      label,
+      min: 0,
+      max: 1,
+      step: 0.05,
+      value: settings[key],
+      format: pct,
+      onChange: (v) => {
+        settings[key] = v;
+        applyAudio();
+        saveSettings(settings, storage);
+        audio.play('tick');
+      },
+    });
     screens.open({
       kind: 'panel',
       title: 'CÀI ĐẶT',
@@ -383,7 +525,20 @@ async function start() {
           onChange: (v) => {
             settings.sens = v;
             player.sensitivity = v;
-            saveSettings(settings);
+            saveSettings(settings, storage);
+          },
+        },
+        vol('Âm lượng tổng', 'master'),
+        vol('Nhạc nền', 'music'),
+        vol('Hiệu ứng âm thanh', 'sfx'),
+        {
+          type: 'toggle',
+          label: 'Tắt toàn bộ âm thanh (M)',
+          value: settings.muted,
+          onChange: (b) => {
+            settings.muted = b;
+            applyAudio();
+            saveSettings(settings, storage);
           },
         },
         {
@@ -393,67 +548,194 @@ async function start() {
           onChange: (b) => {
             settings.debug = b;
             ui.setDebugVisible(b);
-            saveSettings(settings);
+            saveSettings(settings, storage);
           },
         },
         { type: 'text', html: 'Chất lượng tự hạ khi FPS thấp. Khi đang chơi, nhấn <kbd>[</kbd> <kbd>]</kbd> để đổi nhanh.' },
-        { type: 'button', label: 'XONG', primary: true, onClick: () => screens.closeTop() },
+        { type: 'button', label: 'XONG', primary: true, back: true, onClick: () => screens.closeTop() },
       ],
     });
+  }
+
+  /** Đăng nhập hoặc đăng ký (kind = 'login' | 'register'). Thành công thì vào game bằng tài khoản đó. */
+  function openAuth(kind) {
+    const isReg = kind === 'register';
+    let panel = null;
+    const submit = async (v) => {
+      const name = (v.name ?? '').trim();
+      const email = (v.email ?? '').trim();
+      const password = v.password ?? '';
+      const fail = (msg) => {
+        screens.setMessage(panel, msg, 'err');
+        audio.play('error');
+      };
+      if (!name || !password) return fail(isReg ? 'Hãy nhập đủ tên, Gmail và mật khẩu.' : 'Hãy nhập tên (hoặc Gmail) và mật khẩu.');
+      if (isReg) {
+        if (!NAME_RE.test(name)) return fail('Tên gồm 3–20 ký tự: chữ, số, _ hoặc - (không có dấu cách).');
+        if (!EMAIL_RE.test(email)) return fail('Gmail không hợp lệ.');
+        if (password.length < 8) return fail('Mật khẩu cần ít nhất 8 ký tự.');
+        if (password.toLowerCase() === name.toLowerCase()) return fail('Mật khẩu không được trùng với tên.');
+        if (password !== (v.confirm ?? '')) return fail('Hai lần nhập mật khẩu chưa giống nhau.');
+      }
+      screens.setBusy(panel, true);
+      screens.setMessage(panel, isReg ? 'Đang tạo tài khoản...' : 'Đang đăng nhập...', 'busy');
+      try {
+        if (isReg) await cloud.register({ name, email, password });
+        else await cloud.login({ name, password });
+      } catch (err) {
+        screens.setBusy(panel, false);
+        return fail(describeError(err));
+      }
+      screens.setBusy(panel, false);
+      screens.close(panel);
+      ui.toast(`Xin chào, ${cloud.session.name}!`, 3000);
+      audio.play('confirm');
+      await beginSession('cloud'); // vào game bằng tài khoản vừa đăng nhập
+    };
+    const toggle = () => {
+      screens.close(panel);
+      openAuth(isReg ? 'login' : 'register');
+    };
+    panel = screens.open({
+      kind: 'panel',
+      title: isReg ? 'ĐĂNG KÝ' : 'ĐĂNG NHẬP',
+      sub: isReg ? 'Tạo tài khoản để lưu tiến trình lên đám mây và chơi trên nhiều thiết bị.' : 'Đăng nhập để tiếp tục tiến trình đã lưu trên đám mây.',
+      message: true,
+      controls: [
+        { type: 'input', key: 'name', label: isReg ? 'Tên tài khoản' : 'Tên hoặc Gmail', placeholder: isReg ? '3–20 ký tự, không dấu cách' : '', autocomplete: 'username', maxLength: isReg ? 20 : 254 },
+        ...(isReg ? [{ type: 'input', key: 'email', label: 'Gmail', kind: 'email', placeholder: 'ten@gmail.com', autocomplete: 'email', maxLength: 254 }] : []),
+        { type: 'input', key: 'password', label: 'Mật khẩu', kind: 'password', placeholder: isReg ? 'Ít nhất 8 ký tự' : '', autocomplete: isReg ? 'new-password' : 'current-password', maxLength: 128 },
+        ...(isReg ? [{ type: 'input', key: 'confirm', label: 'Nhập lại mật khẩu', kind: 'password', autocomplete: 'new-password', maxLength: 128 }] : []),
+        { type: 'button', label: isReg ? 'TẠO TÀI KHOẢN' : 'ĐĂNG NHẬP', primary: true, onClick: submit },
+        { type: 'button', label: isReg ? 'ĐÃ CÓ TÀI KHOẢN? ĐĂNG NHẬP' : 'CHƯA CÓ? ĐĂNG KÝ', onClick: toggle },
+        { type: 'button', label: 'QUAY LẠI', back: true, onClick: () => screens.close(panel) },
+      ],
+      onBack: () => screens.close(panel),
+    });
+  }
+
+  /** Nạp lại thế giới theo 1 bản dữ liệu (đổi tài khoản / đổi nguồn). */
+  async function adoptData(data, slot) {
+    state.hydrate(data);
+    store.writeLocal(data, slot);
+    survival.sync();
+    loaded = { slot, savedAt: data.savedAt ?? Date.now() };
+    await enterIsland(state.islandIndex);
+  }
+
+  async function logout() {
+    const name = cloud.session?.name ?? '';
+    const yes = await screens.confirm({
+      title: 'ĐĂNG XUẤT?',
+      message: `Tiến trình của <b>${name}</b> đã được lưu. Bạn có thể đăng nhập lại bất cứ lúc nào, trên thiết bị nào cũng được.`,
+      buttons: [
+        { label: 'Ở LẠI', value: false, primary: true },
+        { label: 'ĐĂNG XUẤT', value: true, danger: true },
+      ],
+      cancelValue: false,
+    });
+    if (!yes) return;
+    screens.closeAll();
+    await ui.fade(true, 350, 'Đang đăng xuất...');
+    if (store.mode === 'cloud') await store.flush(true); // lưu nốt lên đám mây (mất mạng thì giữ trong máy, đồng bộ ở lần đăng nhập sau)
+    await cloud.logout();
+    store.disconnect('offline');
+    await adoptData(store.readLocal('offline') ?? { savedAt: Date.now() }, 'offline'); // quay về hồ sơ offline (không lẫn dữ liệu tài khoản)
+    await ui.fade(false, 350);
+    openTitle();
   }
 
   function openTitle() {
     screens.closeAll();
-    if (menus.active) menus.close();
+    if (menus.active) menus.close(true);
     status = 'title';
     player.locked = true;
     ui.setHudVisible(false);
     releaseLock();
-    const hasSave = state.hasProgress();
+    audio.setTrack('menu');
+    audio.duck(false);
+    const sess = cloud.session;
+    const off = store.readLocal('offline');
+    const offlineHint = off?.party?.length ? `Tiếp tục tiến trình offline (${off.party.length} mod)` : 'Không cần tài khoản · lưu trong máy này';
+    const controls = sess
+      ? [
+          { type: 'button', label: 'CHƠI', primary: true, hint: `Tài khoản: ${sess.name} · lưu lên đám mây`, onClick: () => beginSession('cloud') },
+          { type: 'button', label: 'CHƠI OFFLINE', hint: offlineHint, onClick: () => beginSession('offline') },
+          { type: 'button', label: 'ĐỔI TÀI KHOẢN', hint: 'Đăng xuất khỏi thiết bị này', onClick: logout },
+        ]
+      : [
+          { type: 'button', label: 'ĐĂNG NHẬP', primary: true, hint: 'Tiếp tục tiến trình trên đám mây', onClick: () => openAuth('login') },
+          { type: 'button', label: 'ĐĂNG KÝ', hint: 'Chỉ cần tên, Gmail và mật khẩu', onClick: () => openAuth('register') },
+          { type: 'button', label: 'CHƠI OFFLINE', hint: offlineHint, onClick: () => beginSession('offline') },
+        ];
     screens.open({
       kind: 'title',
       status: cloudText(),
-      controls: [
-        { type: 'button', label: hasSave ? 'TIẾP TỤC' : 'CHƠI', primary: true, hint: 'Lưu trong máy này', onClick: () => beginSession('local') },
-        { type: 'button', label: 'CHƠI ONLINE', hint: 'Lưu lên server', onClick: () => beginSession('cloud') },
-        { type: 'button', label: 'CÀI ĐẶT', onClick: openSettings },
-        { type: 'button', label: 'HƯỚNG DẪN', onClick: () => screens.showHelp() },
-      ],
+      controls: [...controls, { type: 'button', label: 'CÀI ĐẶT', onClick: openSettings }, { type: 'button', label: 'HƯỚNG DẪN', onClick: () => screens.showHelp() }],
     });
+    screens.setAudioHint(!audio.unlocked);
   }
 
+  /** mode: 'cloud' (tài khoản đang đăng nhập) | 'offline' (lưu trong máy, không cần tài khoản). */
   async function beginSession(mode) {
     if (starting) return;
     starting = true;
-    if (mode === 'local') requestLock(); // phải gọi ngay trong lúc còn "thao tác người dùng"
+    if (mode === 'offline') requestLock(); // phải gọi ngay trong lúc còn "thao tác người dùng"
     screens.closeAll();
-    await ui.fade(true, 350, mode === 'cloud' ? 'Đang kết nối server...' : 'Đang vào đảo...');
+    await ui.fade(true, 350, mode === 'cloud' ? 'Đang kết nối tài khoản...' : 'Đang vào đảo...');
+
     if (mode === 'cloud') {
-      const r = await store.connect();
-      if (r.error) ui.toast('Không kết nối được server — chơi offline, dữ liệu vẫn lưu trong máy.', 5000);
-      else if (r.data) {
-        state.hydrate(r.data); // dùng dữ liệu của server
-        store.writeLocal(r.data);
-        survival.sync();
-        await enterIsland(state.islandIndex);
+      const sess = cloud.session;
+      const r = await store.connect(askImportOffline);
+      if (r.error) {
+        if (!cloud.isLoggedIn()) {
+          // phiên đã hết hạn / bị thu hồi: phải đăng nhập lại
+          ui.toast('Phiên đăng nhập đã hết hạn, hãy đăng nhập lại.', 5000);
+          starting = false;
+          await ui.fade(false, 300);
+          openTitle();
+          return;
+        }
+        // mất mạng: chơi tiếp bằng bản lưu trong máy của chính tài khoản này, lần sau có mạng sẽ tự đồng bộ
+        ui.toast('Không kết nối được máy chủ — chơi bằng bản lưu trong máy của tài khoản, sẽ đồng bộ khi có mạng.', 6000);
+        store.useSlot(sess.pid);
+        if (loaded.slot !== sess.pid) await adoptData(store.readLocal(sess.pid) ?? { savedAt: Date.now() }, sess.pid);
+      } else {
+        const d = r.data;
+        const fresher = (d.savedAt ?? 0) > Math.max(loaded.savedAt, store.lastSavedAt);
+        const same = loaded.slot === store.slot && (r.source === 'local' || (r.source === 'cloud' && !fresher));
+        if (!same) {
+          await adoptData(d, store.slot);
+          if (r.source === 'offline') state.importEvents(d.events); // lịch sử sự kiện của tiến trình offline đi theo lên tài khoản
+        }
       }
     } else {
-      store.disconnect();
+      store.disconnect('offline');
+      if (loaded.slot !== 'offline') await adoptData(store.readLocal('offline') ?? { savedAt: Date.now() }, 'offline');
     }
+
     status = 'playing';
     player.locked = false;
     ui.setHudVisible(true);
+    audio.setTrack('explore');
     starting = false; // từ giờ Esc / tạm dừng dùng được ngay, không cần chờ hiệu ứng sáng dần
     await ui.fade(false, 450);
-    if (status === 'playing' && !document.pointerLockElement) requestLock();
+    if (status === 'playing' && !document.pointerLockElement) {
+      requestLock();
+      setTimeout(() => {
+        if (status === 'playing' && !document.pointerLockElement && !screens.active) ui.toast('Nhấp vào màn hình để bắt đầu điều khiển.', 4000);
+      }, 600);
+    }
   }
+
+  const accountLabel = () => (store.mode === 'cloud' && cloud.session ? `Tài khoản: ${cloud.session.name}` : 'Chơi offline');
 
   function openPauseMenu() {
     screens.closeAll();
     screens.open({
       kind: 'panel',
       title: 'TẠM DỪNG',
-      sub: `${ISLANDS[state.islandIndex].name} · ${store.statusText()}`,
+      sub: `${ISLANDS[state.islandIndex].name} · ${accountLabel()}<br>${store.statusText()}`,
       controls: [
         { type: 'button', label: 'TIẾP TỤC', primary: true, onClick: resumeGame },
         {
@@ -470,7 +752,7 @@ async function start() {
         {
           type: 'button',
           label: 'LƯU NGAY',
-          hint: store.mode === 'cloud' ? 'Lưu trong máy và lên server' : 'Lưu trong máy này',
+          hint: store.mode === 'cloud' ? 'Lưu trong máy và lên đám mây' : 'Lưu trong máy này',
           onClick: async () => {
             await store.flush(true);
             ui.toast(store.statusText(), 3000);
@@ -492,7 +774,7 @@ async function start() {
 
   function resumeGame() {
     screens.closeAll();
-    if (menus.active) menus.close();
+    if (menus.active) menus.close(true);
     status = 'playing';
     requestLock();
   }
@@ -526,11 +808,11 @@ async function start() {
       e.preventDefault();
       settings.debug = !settings.debug;
       ui.setDebugVisible(settings.debug);
-      saveSettings(settings);
+      saveSettings(settings, storage);
       return;
     }
     if (screens.active) {
-      screens.handleKey(e.code, e); // màn hình tải / menu chính / tạm dừng / cài đặt: nuốt phím
+      screens.handleKey(e.code, e); // màn hình tải / menu chính / tạm dừng / cài đặt / đăng nhập: nuốt phím (trừ khi đang gõ vào ô nhập)
       return;
     }
     if (menus.active) {
@@ -538,6 +820,12 @@ async function start() {
       return;
     }
     if (status !== 'playing' || e.repeat) return;
+    if (e.code === 'KeyM') {
+      settings.muted = audio.toggleMute();
+      saveSettings(settings, storage);
+      ui.toast(settings.muted ? 'Đã tắt âm thanh (M để bật lại)' : 'Đã bật âm thanh', 1800);
+      return;
+    }
     if (e.code === 'BracketRight') return applyTier(tierIndex + 1); // tăng chất lượng
     if (e.code === 'BracketLeft') return applyTier(tierIndex - 1); // giảm chất lượng
     if (transitioning) return;
@@ -549,7 +837,12 @@ async function start() {
     if (e.code === 'KeyJ') challenge();
     else if (e.code === 'KeyI') menus.toggleBag();
     else if (e.code === 'KeyQ') ui.toggleTrackerExpanded(); // thanh nhiệm vụ: gọn <-> chi tiết
-    else if (e.code === 'KeyE') ui.toast(survival.eat().message, 2000);
+    else if (e.code === 'KeyE') {
+      const r = survival.eat();
+      ui.toast(r.message, 2000);
+      audio.play(r.ok ? 'eat' : 'error');
+      if (r.ok) effects.pickup(player.position, 0x9dff7a);
+    }
   });
 
   // Nhấn Esc khi đang khoá chuột: trình duyệt nhả chuột trước (không gửi phím Esc) -> coi như yêu cầu tạm dừng
@@ -572,13 +865,11 @@ async function start() {
   });
   store.onRemoteApplied = () => {
     survival.sync();
-    enterIsland(state.islandIndex); // bản của server khác bản đang chơi: dựng lại đảo theo bản đó
+    enterIsland(state.islandIndex); // bản của đám mây khác bản đang chơi: dựng lại đảo theo bản đó
   };
 
   // Tiện cho việc thử nghiệm: mở console (F12), ví dụ game.giveMod('quy_ti'), game.nextIsland(), game.setTier(0)
   window.game = {
-    scene,
-    camera,
     state,
     quests,
     battle,
@@ -591,6 +882,10 @@ async function start() {
     screens,
     store,
     cloud,
+    audio,
+    effects,
+    shell,
+    boot,
     get status() {
       return status;
     },
@@ -609,6 +904,7 @@ async function start() {
   screens.setStep('island', 'doing');
   await enterIsland(state.islandIndex);
   screens.stepDone('island');
+  boot.note('Sẵn sàng');
   await new Promise((r) => setTimeout(r, 450)); // cho người dùng kịp thấy "Sẵn sàng!"
   screens.hideLoading();
   openTitle();
@@ -626,10 +922,12 @@ async function start() {
   let renderMs = 0;
   let frameMs = 16;
   let orbit = Math.random() * Math.PI * 2;
+  let ducked = false;
 
   renderer.setAnimationLoop(() => {
     const rawDt = clock.getDelta();
     const dt = Math.min(rawDt, 0.05);
+    const gdt = dt * effects.timeScale; // "khựng hình" khi trúng đòn mạnh: chỉ làm chậm trận đấu và mod hoang dã
     const t0 = performance.now();
     // Game chỉ chạy khi đang chơi và không có màn hình / cửa sổ nào che; còn lại thì đứng yên
     const running = status === 'playing' && !screens.active && !menus.active;
@@ -638,18 +936,30 @@ async function start() {
       state.playtime += dt;
       player.update(dt);
       effects.update(dt);
-      wild.update(dt, player.position);
+      effects.ambient(dt, player.position);
+      shell.update(dt);
+      wild.update(gdt, player.position);
       landmarks.update(dt, player.position);
       quests.update(player, dt);
-      battle.update(dt); // phải gọi SAU player.update vì nó điều chỉnh camera
+      battle.update(gdt); // phải gọi SAU player.update vì nó điều chỉnh camera
+      effects.applyCamera(); // rung màn hình: áp SAU CÙNG khi camera đã đặt xong
       drops.update(dt, player.position);
       store.tick(dt);
+      audio.setListener(camera.position.x, camera.position.z, player.yaw);
     } else if (status === 'title') {
       // Menu chính: camera bay vòng quanh đảo làm nền
       orbit += dt * 0.08;
       const c = player.position;
       camera.position.set(c.x + Math.cos(orbit) * 42, c.y + 20, c.z + Math.sin(orbit) * 42);
       camera.lookAt(c.x, c.y + 2, c.z);
+    }
+    menus.tick(rawDt); // khung xem model 3D trong Hành trang (chỉ vẽ khi đang mở)
+
+    // Nhạc nền nhỏ và đục đi khi tạm dừng / mở hành trang
+    const wantDuck = status !== 'title' && status !== 'loading' && (status !== 'playing' || screens.active || menus.active);
+    if (wantDuck !== ducked) {
+      ducked = wantDuck;
+      audio.duck(wantDuck);
     }
     chunks.update(player.position.x, player.position.z, camera);
     water.update(dt, player.position.x, player.position.z);
@@ -665,7 +975,9 @@ async function start() {
         for (const [id, n] of Object.entries(counts)) {
           state.addFood(id, n);
           ui.toast(`+${n} ${FOOD_INFO[id].name}`, 1500);
+          effects.pickup(player.position, ITEM_DEFS[id]?.color ?? 0xffe9a0);
         }
+        audio.play('pickup');
       }
 
       // Xong hết nhiệm vụ đảo -> đếm ngược rồi dịch chuyển (chờ nếu đang đấu)
@@ -720,16 +1032,9 @@ async function start() {
         if (lowSecs >= 4) {
           lowSecs = 0;
           const cpuBound = jsMs + renderMs > frameMs * 0.7; // CPU bận suốt khung hình => đổi độ phân giải không giúp được
-          if (!cpuBound && pixelRatio > ratioMin + 0.01) {
-            pixelRatio = Math.max(ratioMin, pixelRatio - 0.15);
-            renderer.setPixelRatio(pixelRatio);
-          } else if (tierIndex > 0) {
-            applyTier(tierIndex - 1, { auto: true });
-          }
-        } else if (highSecs >= 6 && pixelRatio < ratioMax - 0.01) {
-          pixelRatio = Math.min(ratioMax, pixelRatio + 0.05);
-          renderer.setPixelRatio(pixelRatio);
-        }
+          if (!cpuBound && pixelRatio > ratioMin + 0.01) setRatio(Math.max(ratioMin, pixelRatio - 0.15));
+          else if (tierIndex > 0) applyTier(tierIndex - 1, { auto: true });
+        } else if (highSecs >= 6 && pixelRatio < ratioMax - 0.01) setRatio(Math.min(ratioMax, pixelRatio + 0.05));
       }
     }
 
@@ -764,10 +1069,5 @@ async function start() {
   });
 }
 
-start().catch((err) => {
-  console.error(err);
-  const msg = document.createElement('div');
-  msg.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#3a2412;color:#fff3d6;font:700 20px system-ui;text-align:center;padding:24px';
-  msg.textContent = `Lỗi khi khởi động: ${err?.message ?? err}. Mở console (F12) để xem chi tiết.`;
-  document.body.appendChild(msg);
-});
+// Lỗi khởi động hiện ở màn hình riêng NẰM TRÊN CÙNG (trước đây bị màn hình tải che mất nên trông như "treo, không báo lỗi")
+start().catch((err) => showFatal(err, storage));

@@ -216,9 +216,12 @@ function placeFood(gen, cfg, cx, cz, grid) {
   const out = [];
   for (let ti = 0; ti < FOOD_DEFS.length; ti++) {
     const def = FOOD_DEFS[ti];
-    const attempts = Math.floor(def.perChunk * (cfg.foodScale ?? 1));
-    if (attempts <= 0) continue;
     const rand = mulberry32(hash2D(cx, cz, gen.seed + hashName(`food_${def.id}`)));
+    // perChunk có thể là số lẻ (vd 0.6 = 60% số chunk có 1 lần thử); làm tròn bằng số ngẫu nhiên theo chunk nên mọi người chơi thấy cùng 1 bản đồ
+    const want = def.perChunk * (cfg.foodScale ?? 1);
+    let attempts = Math.floor(want);
+    if (rand() < want - attempts) attempts++;
+    if (attempts <= 0) continue;
     const data = new Float32Array(attempts * 16);
     const pos = new Float32Array(attempts * 3);
     let n = 0;

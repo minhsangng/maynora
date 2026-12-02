@@ -42,6 +42,7 @@ export class Drops {
     group.position.set(x, this.terrain.height(x, z) + 0.6, z);
     this.scene.add(group);
     this.list.push({ id, group, age: 0, phase: Math.random() * 6 });
+    this.onSpawn?.(id, group.position); // main: âm thanh + tia sáng khi vật phẩm rơi
     if (this.list.length > MAX_DROPS) this.removeAt(0);
   }
 

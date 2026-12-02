@@ -10,7 +10,7 @@
  *  wildMax           số mod hoang dã tối đa
  */
 export const TIERS = [
-  { id: 'low', name: 'Thấp', pixelRatio: 0.85, viewRadius: 3, resolution: 24, propScale: 0.3, grassScale: 0, drawScale: 0.6, foodScale: 0.8, bake: true, simpleMaterials: true, simpleWater: true, wildMax: 3 },
+  { id: 'low', name: 'Thấp', pixelRatio: 0.85, viewRadius: 3, resolution: 24, propScale: 0.3, grassScale: 0, drawScale: 0.6, foodScale: 1, bake: true, simpleMaterials: true, simpleWater: true, wildMax: 3 },
   { id: 'med', name: 'Vừa', pixelRatio: 1.0, viewRadius: 4, resolution: 32, propScale: 0.55, grassScale: 0.4, drawScale: 0.8, foodScale: 1, bake: false, simpleMaterials: true, simpleWater: true, wildMax: 4 },
   { id: 'high', name: 'Cao', pixelRatio: 1.25, viewRadius: 5, resolution: 40, propScale: 0.85, grassScale: 0.8, drawScale: 1, foodScale: 1, bake: false, simpleMaterials: false, simpleWater: false, wildMax: 6 },
   { id: 'ultra', name: 'Tối đa', pixelRatio: 2, viewRadius: 6, resolution: 48, propScale: 1, grassScale: 1, drawScale: 1.2, foodScale: 1, bake: false, simpleMaterials: false, simpleWater: false, wildMax: 6 },

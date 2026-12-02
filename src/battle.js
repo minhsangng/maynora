@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { rollDrops } from './drops';
 import { FOOD_INFO } from './fooddefs';
+import { audio } from './audio';
+import { BALANCE } from './balance';
 
 const ARENA_GAP = 10; // khoảng cách giữa 2 mod lúc đứng chờ (mét) = "không gian chiến đấu"
 const PLAYER_TO_MOD = 2.5; // mod của bạn đứng cách player bao xa
@@ -8,8 +10,11 @@ const CAM_SIDE = 13; // camera dịch sang bên bao xa
 const CAM_UP = 5.5; // ... và lên cao bao nhiêu
 const CAM_LOOK_UP = 1.2;
 const CAM_BLEND = 0.9; // giây chuyển camera vào / ra trận đấu
-const SUMMON_AT = 0.55; // mod xuất hiện ở % nào của clip triệu hồi
-const SUMMON_FALLBACK = 1.4; // giây chờ nếu model không có clip triệu hồi
+const SUMMON_MIN = 2.8; // giây: thời lượng tối thiểu của màn triệu hồi (kể cả khi clip ngắn / không có clip)
+const PORTAL_AT = 0.28; // cổng sao mở ở % nào của màn triệu hồi
+const EMERGE_AT = 0.5; // mod bắt đầu chui lên ở % nào
+const EMERGE_DUR = 1.1; // giây mod chui lên khỏi cổng
+const MOVE_SFX = { bite: 'bite', fire: 'fire', slam: 'quake', roar: 'quake', ghost: 'ghost', water: 'splash' }; // chiêu -> âm thanh riêng (còn lại dùng tiếng "hit")
 const MAX_LEVEL = 30;
 const RUN_SPEED = 9; // m/s: mod lao tới đối thủ
 const BACK_SPEED = 6; // m/s: mod quay về chỗ cũ
@@ -21,9 +26,24 @@ const ease = (t) => t * t * (3 - 2 * t);
 
 /** Sát thương 1 đòn. rng để test. */
 export function calcDamage(att, tgt, move, rng = Math.random) {
-  const base = (att.stats.atk * move.power) / 8;
-  const mitigation = 30 / (30 + tgt.stats.defense);
-  return Math.max(1, Math.round(base * mitigation * (0.88 + rng() * 0.24)));
+  const { damageDiv, defK, variance } = BALANCE;
+  const atk = att.stats.atk;
+  const base = (atk * move.power) / damageDiv;
+  const mitigation = atk / (atk + defK * tgt.stats.defense); // tính theo tỉ lệ: vai trò các mod không đổi theo cấp
+  return Math.max(1, Math.round(base * mitigation * (1 - variance / 2 + rng() * variance)));
+}
+
+/** Ai ra đòn trước hiệp này: so tốc độ có thêm chút ngẫu nhiên (xem BALANCE.initiative). Trả về [bên đánh trước, bên đánh sau]. */
+export function rollOrder(a, b, rng = Math.random) {
+  const j = BALANCE.initiative;
+  const ia = a.stats.spd * (1 - j / 2 + rng() * j);
+  const ib = b.stats.spd * (1 - j / 2 + rng() * j);
+  return ia >= ib ? [a, b] : [b, a];
+}
+
+/** Đòn chí mạng? (chỉ để hiển thị / nhân sát thương trong trận; AI chọn chiêu không tính chí mạng) */
+export function rollCrit(rng = Math.random) {
+  return rng() < BALANCE.crit;
 }
 
 /**
@@ -53,7 +73,7 @@ export function chooseMove(att, tgt, rng = Math.random) {
  *  outro -> thu mod về, camera quay lại
  */
 export class BattleSystem {
-  constructor({ scene, camera, player, terrain, library, effects, ui, state, wild, drops = null }) {
+  constructor({ scene, camera, player, terrain, library, effects, ui, state, wild, drops = null, shell = null }) {
     this.scene = scene;
     this.camera = camera;
     this.player = player;
@@ -64,6 +84,9 @@ export class BattleSystem {
     this.state = state;
     this.wild = wild;
     this.drops = drops; // vật phẩm rơi trên đất (null = cộng thẳng vào túi)
+    this.shell = shell; // Ốc Vọng Tinh (seashell.js): cầm trên tay khi triệu hồi
+    this.portal = null; // cổng sao đang mở
+    this.dustT = 0;
 
     this.phase = 'none';
     this.lastPhase = 'none';
@@ -145,10 +168,18 @@ export class BattleSystem {
     this.player.locked = true;
     this.player.forceBody = true;
     this.player.faceYaw = Math.atan2(-d.x, -d.z);
-    const clip = Math.min(this.player.playOnce('summon'), 5);
-    const total = clip > 0 ? clip : SUMMON_FALLBACK;
-    this.later(clip > 0 ? clip * SUMMON_AT : SUMMON_FALLBACK * 0.5, () => this.summonMod());
-    this.later(total + 0.2, () => {
+    audio.setTrack('battle');
+    const pc = Math.min(this.player.playOnce('summon'), 6); // clip của người chơi (0 nếu không có)
+    const sc = this.shell ? this.shell.use() : 0; // lấy Ốc Vọng Tinh ra, phát animation Use_SuDung
+    const total = Math.max(pc, sc, SUMMON_MIN);
+    const tEmerge = total * EMERGE_AT;
+    const tClose = tEmerge + EMERGE_DUR + 0.35;
+    audio.play('summon_shell');
+    this.later(total * PORTAL_AT, () => this.openPortal()); // cổng sao đen mở ra dưới đất, phía trước mặt
+    this.later(tEmerge, () => this.summonMod()); // mod chui lên từ cổng
+    this.later(tClose, () => this.closePortal()); // cổng khép lại rồi biến mất
+    this.later(Math.max(sc, 1.4), () => this.shell?.hide()); // ốc biến mất sau khi dùng xong
+    this.later(Math.max(total, tClose + 0.85) + 0.15, () => {
       this.player.endOnce();
       this.enterFight();
     });
@@ -175,6 +206,10 @@ export class BattleSystem {
     this.queue = [];
     this.tweens = [];
     this.ui.battleHide();
+    this.portal?.close(0.2);
+    this.portal = null;
+    this.shell?.hide();
+    audio.setTrack('explore');
     if (this.mine) {
       this.mine.vanish(0.3);
       this.effects.adopt(this.mine);
@@ -214,14 +249,38 @@ export class BattleSystem {
     }
   }
 
+  /** Cổng sao: vòng tròn đen nằm sát mặt đất ngay dưới chân phía trước người chơi. */
+  openPortal() {
+    const A = this.A;
+    const def = this.library.def(this.entry.id);
+    const h = (x, z) => this.terrain.height(x, z);
+    const n = new THREE.Vector3(h(A.x - 1, A.z) - h(A.x + 1, A.z), 2, h(A.x, A.z - 1) - h(A.x, A.z + 1)).normalize(); // cổng nằm theo độ dốc
+    this.portal = this.effects.portal(A, { radius: Math.max(1.1, (def?.height ?? 1.2) * 0.75 + 0.4), color: 0xb98cff, normal: n });
+    audio.play('portal_open', { pos: A });
+    this.effects.shake(0.08, 0.6);
+  }
+
+  closePortal() {
+    if (!this.portal) return;
+    this.portal.close(0.9);
+    this.portal = null;
+    audio.play('portal_close', { pos: this.A });
+  }
+
   summonMod() {
     const entry = this.entry;
+    const A = this.A;
     this.mine = this.library.spawn(entry.id, { level: entry.level, owner: 'player' });
-    this.mine.group.position.copy(this.A);
-    this.mine.faceDir(this.B.x - this.A.x, this.B.z - this.A.z, true);
-    this.mine.spawnIn(0.6);
+    this.mine.group.position.copy(A);
+    this.mine.faceDir(this.B.x - A.x, this.B.z - A.z, true);
+    this.mine.emerge(EMERGE_DUR); // chui lên từ dưới đất qua cổng
     this.scene.add(this.mine.group);
-    this.effects.ring(this.A, this.mine.def.color ?? 0xffffff, 2.5);
+    const color = this.mine.def.color ?? 0xffffff;
+    this.effects.burst({ x: A.x, y: A.y + 0.1, z: A.z }, { n: 28, color, speed: 3.2, up: 3.2, life: 1, size: 0.22, gravity: -0.4, jitter: true });
+    this.effects.ring(A, 0xb98cff, 2.4);
+    this.effects.shake(0.14, 0.7);
+    audio.play('emerge', { pos: A });
+    this.later(0.55, () => audio.cry(this.mine?.def.voice, 'spawn', A));
     this.ui.say(`${this.mine.name}, ra đây!`);
   }
 
@@ -246,7 +305,7 @@ export class BattleSystem {
     if (mine.hp <= 0 || foe.hp <= 0) return this.endFight();
     if (this.fleeRequested) return this.flee();
     if (++this.round > MAX_ROUNDS) return this.draw();
-    const order = mine.stats.spd >= foe.stats.spd ? [mine, foe] : [foe, mine]; // bên nhanh hơn đánh trước
+    const order = rollOrder(mine, foe); // bên nhanh hơn thường đánh trước, nhưng có chút ngẫu nhiên
     this.step(order, 0);
   }
 
@@ -278,11 +337,16 @@ export class BattleSystem {
     att.faceDir(dx, dz);
     att.moving = true;
     att.running = true;
+    audio.play('dash', { pos: from });
     this.tween(att, stop, Math.max(0.25, Math.max(0, dist - STRIKE_GAP) / RUN_SPEED), () => {
       att.moving = false;
       att.running = false;
       att.faceDir(tgt.group.position.x - att.group.position.x, tgt.group.position.z - att.group.position.z);
       const dur = Math.min(att.attack(move.anim), 3);
+      const ap = att.group.position;
+      audio.cry(att.def.voice, 'attack', ap);
+      audio.play('swish', { pos: ap });
+      this.effects.burst({ x: ap.x, y: ap.y + 0.8, z: ap.z }, { n: 12, color: move.color ?? att.def.color ?? 0xffffff, speed: 2.5, life: 0.4, size: 0.16, radius: 0.6, drag: 3, jitter: true }); // tụ lực trước khi đánh
       this.later(Math.min(dur * (move.impact ?? 0.45), 1.5), () => this.resolveHit(att, tgt, move));
       this.later(dur + 0.2, () => {
         att.moving = true;
@@ -300,15 +364,41 @@ export class BattleSystem {
 
   resolveHit(att, tgt, move) {
     if (this.phase !== 'fight' || tgt.hp <= 0) return;
+    const tp = tgt.group.position;
+    const chest = { x: tp.x, y: tp.y + (tgt.def.height ?? 1.2) * 0.55, z: tp.z };
     if (Math.random() * 100 >= (move.accuracy ?? 100)) {
       this.ui.say(`${att.name} đánh trượt!`);
+      this.effects.text({ x: tp.x, y: chest.y + 0.6, z: tp.z }, 'TRƯỢT', { color: '#e5e5e5', size: 0.8 });
+      this.effects.dust(tp, 4);
+      audio.play('miss', { pos: tp });
       return;
     }
-    const dmg = calcDamage(att, tgt, move);
+    const crit = rollCrit();
+    const dmg = Math.round(calcDamage(att, tgt, move) * (crit ? BALANCE.critMult : 1));
     tgt.takeDamage(dmg);
     tgt.hit();
-    this.ui.say(`${tgt.name} mất ${dmg} HP!`);
-    if (tgt.hp <= 0) tgt.faint(); // gục ngay tại chỗ
+    this.ui.say(crit ? `Chí mạng! ${tgt.name} mất ${dmg} HP!` : `${tgt.name} mất ${dmg} HP!`);
+    // --- hiệu ứng trúng đòn: mạnh hay yếu tuỳ sát thương so với máu tối đa
+    const power = Math.min(1, Math.max(0.2, (dmg / tgt.maxHp) * 3) + (crit ? 0.25 : 0));
+    this.effects.moveImpact(move.fx, chest, move.color ?? att.def.color ?? 0xffffff, power);
+    this.effects.text({ x: tp.x, y: chest.y + 0.7, z: tp.z }, crit ? `-${dmg}!` : `-${dmg}`, { color: crit ? '#ffd23a' : power > 0.6 ? '#ff7a5a' : '#ffe08a', size: (crit ? 1.35 : 0.85) + power * 0.6, dur: crit ? 1.4 : 1.1 });
+    if (crit) {
+      this.effects.text({ x: tp.x, y: chest.y + 1.5, z: tp.z }, 'CHÍ MẠNG!', { color: '#fff3a0', stroke: '#9a2a12', size: 1.1, dur: 1.3 });
+      this.effects.flash('#ffffff', 0.35);
+      this.effects.sparks({ x: tp.x, y: chest.y, z: tp.z }, 0xffe27a, 26, 9);
+    }
+    this.effects.shake(0.1 + power * 0.22, 0.28);
+    this.effects.hitStop(35 + power * 70);
+    audio.play('hit', { pos: tp, power });
+    if (MOVE_SFX[move.fx]) audio.play(MOVE_SFX[move.fx], { pos: tp });
+    audio.cry(tgt.def.voice, 'hit', tp);
+    if (tgt === this.mine) this.ui.flash?.('#ff3b30', 0.3 + power * 0.2); // viền đỏ khi mod của bạn bị đánh
+    if (tgt.hp <= 0) {
+      tgt.faint(); // gục ngay tại chỗ
+      this.effects.faint(tp, tgt.def.color ?? 0xffffff);
+      audio.play('faint', { pos: tp });
+      audio.cry(tgt.def.voice, 'die', tp);
+    }
   }
 
   endFight() {
@@ -324,9 +414,17 @@ export class BattleSystem {
     this.effects.adopt(foe);
     const d = mine.win();
     this.ui.say(`${foe.name} đã gục. ${mine.name} chiến thắng!`);
+    this.effects.victory(mine.group.position);
+    audio.play('victory');
     if (entry.level < MAX_LEVEL) {
       entry.level += 1;
       this.ui.toast(`${mine.name} lên Lv ${entry.level}!`);
+      this.later(0.9, () => {
+        if (!this.mine) return;
+        this.effects.levelUp(this.mine.group.position);
+        this.effects.text({ x: this.mine.group.position.x, y: this.mine.group.position.y + (this.mine.def.height ?? 1.2) + 1, z: this.mine.group.position.z }, `LÊN LV ${entry.level}!`, { color: '#b6ff8a', size: 1.3, dur: 1.6, rise: 1.4 });
+        audio.play('levelup');
+      });
     }
     this.dropLoot(foe);
     this.state.recordWin();
@@ -380,6 +478,10 @@ export class BattleSystem {
     this.camOn = false;
     this.tweens = [];
     this.ui.battleHide();
+    this.portal?.close(0.3);
+    this.portal = null;
+    this.shell?.hide();
+    audio.setTrack('explore');
     if (this.mine) {
       if (!this.mine.fainted) {
         this.effects.ring(this.mine.group.position, this.mine.def.color ?? 0xffffff, 2.2);
@@ -421,6 +523,12 @@ export class BattleSystem {
           this.queue = this.queue.filter((q) => q.at > this.time);
           due.sort((a, b) => a.at - b.at).forEach((q) => q.fn());
         }
+      }
+
+      this.dustT -= dt;
+      if (this.dustT <= 0) {
+        this.dustT = 0.07;
+        for (const a of [this.mine, this.foe]) if (a?.running && a.moving) this.effects.dust(a.group.position, 1); // bụi bốc lên khi mod lao tới
       }
 
       if (this.tweens.length > 0) {

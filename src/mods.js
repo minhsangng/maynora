@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BALANCE } from './balance';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { makeLoader } from './loader';
 
@@ -30,50 +31,58 @@ import { makeLoader } from './loader';
  */
 export const MOD_DEFS = [
   {
-    id: 'quy_ti', name: 'Quỷ Tí', url: '/models/mods/demon.glb', color: 0xff6a3d, height: 1.4,
-    wildWeight: 2, hp: 48, atk: 13, defense: 6, spd: 10,
-    drops: [{ item: 'meat', chance: 1 }, { item: 'berry', chance: 0.4, count: [1, 2] }],
+    // Sát thủ nhanh: ra đòn trước hầu hết các mod, máu nhiều nhưng giáp mỏng. Khắc Quỷ Sư, bị Cá Sấu khắc.
+    id: 'quy_ti', name: 'Quỷ Tí', url: '/models/mods/demon.glb', color: 0xff6a3d, height: 1.1,
+    wildWeight: 2, hp: 58, atk: 13, defense: 5, spd: 13,
+    voice: { base: 85, wave: 'sawtooth', rough: 0.8, formant: 520, len: 1 },
+    drops: [{ item: 'meat', chance: 0.5 }, { item: 'berry', chance: 0.3, count: [1, 2] }],
     moves: [
-      { name: 'Cào', power: 10, accuracy: 100 },
-      { name: 'Phun lửa', power: 16, accuracy: 90, anim: 'attack2' }, // chưa khai báo clip attack2 thì tự dùng 'attack'
-      { name: 'Húc', power: 13, accuracy: 95 },
+      { name: 'Cào', power: 10, accuracy: 100, fx: 'claw' },
+      { name: 'Phun lửa', power: 17, accuracy: 88, fx: 'fire', color: 0xff7a2a, anim: 'attack2' }, // chưa khai báo clip attack2 thì tự dùng 'attack'
+      { name: 'Húc', power: 12, accuracy: 95, fx: 'slam' },
     ],
   },
   {
-    id: 'nhat_long', name: 'Nhất Long', url: '/models/mods/carnotaurus.glb', color: 0x5cc45a, height: 1.8,
-    wildWeight: 2, hp: 58, atk: 14, defense: 7, spd: 9,
-    drops: [{ item: 'meat', chance: 1, count: [1, 2] }],
+    // Chiến binh: đánh mạnh, giáp khá nhưng chậm. Khắc Cá Sấu, bị Quỷ Sư khắc.
+    id: 'nhat_long', name: 'Nhất long', url: '/models/mods/carnotaurus.glb', color: 0x5cc45a, height: 1.1,
+    wildWeight: 2, hp: 49, atk: 14, defense: 8, spd: 8,
+    voice: { base: 60, wave: 'sawtooth', rough: 0.6, formant: 380, len: 1.3 },
+    drops: [{ item: 'meat', chance: 0.5 }],
     moves: [
-      { name: 'Cắn xé', power: 12, accuracy: 100 },
-      { name: 'Húc sừng', power: 16, accuracy: 92 },
-      { name: 'Quật đuôi', power: 14, accuracy: 95, anim: 'attack2' },
+      { name: 'Quất dây', power: 12, accuracy: 100, fx: 'tail' },
+      { name: 'Lá cắt', power: 16, accuracy: 90, fx: 'claw', color: 0x7dff7a },
+      { name: 'Đâm gai', power: 13, accuracy: 95, fx: 'slam' },
     ],
   },
   {
-    id: 'quy_su', name: 'Quỷ Sư', url: '/models/mods/magician_ghost.glb', color: 0x4aa8ff, height: 1.5,
-    wildWeight: 2, hp: 44, atk: 14, defense: 5, spd: 12,
-    drops: [{ item: 'mushroom', chance: 0.6 }, { item: 'berry', chance: 0.3 }],
+    // Pháp sư mong manh: đòn rất mạnh nhưng ít máu, giáp thấp, chiêu cuối hay trượt. Khắc Nhất Long, bị Quỷ Tí khắc.
+    id: 'quy_su', name: 'Quỷ sư', url: '/models/mods/magician_ghost.glb', color: 0x4aa8ff, height: 1.1,
+    wildWeight: 2, hp: 46, atk: 15, defense: 4, spd: 11,
+    voice: { base: 440, wave: 'triangle', rough: 0.15, formant: 1400, len: 1.1 },
+    drops: [{ item: 'meat', chance: 0.35 }],
     moves: [
-      { name: 'Bóng ma', power: 11, accuracy: 100 },
-      { name: 'Tiếng thét', power: 15, accuracy: 92, anim: 'attack2' },
-      { name: 'Hút hồn', power: 17, accuracy: 88 },
+      { name: 'Vỗ nước', power: 9, accuracy: 100, fx: 'water' },
+      { name: 'Bắn bọt', power: 15, accuracy: 95, fx: 'water', color: 0x9fe0ff },
+      { name: 'Sóng lớn', power: 20, accuracy: 82, fx: 'water', color: 0x4aa8ff },
     ],
   },
   {
-    id: 'ca_sau', name: 'Cá Sấu', url: '/models/mods/crockie.glb', color: 0x8d8a85, height: 0.9,
-    wildWeight: 3, hp: 70, atk: 12, defense: 11, spd: 6,
-    drops: [{ item: 'meat', chance: 1, count: [1, 2] }, { item: 'mushroom', chance: 0.3 }],
+    // Thủ thành: chậm nhất, giáp dày nhất, đánh vừa phải; trận đấu với nó kéo dài. Khắc Quỷ Tí, bị Nhất Long khắc.
+    id: 'ca_sau', name: 'Cá sấu', url: '/models/mods/crockie.glb', color: 0x8d8a85, height: 1.5,
+    wildWeight: 3, hp: 58, atk: 11, defense: 12, spd: 6,
+    voice: { base: 70, wave: 'square', rough: 0.9, formant: 300, len: 1.2 },
+    drops: [{ item: 'meat', chance: 0.5 }, { item: 'mushroom', chance: 0.25 }],
     moves: [
-      { name: 'Cắn xé', power: 12, accuracy: 100 },
-      { name: 'Quẫy đuôi', power: 15, accuracy: 90, anim: 'attack2' },
-      { name: 'Vồ mồi', power: 14, accuracy: 95 },
+      { name: 'Cắn', power: 12, accuracy: 100, fx: 'bite' },
+      { name: 'Ném đá', power: 17, accuracy: 85, fx: 'slam', color: 0xb5a58a },
+      { name: 'Vồ', power: 13, accuracy: 95, fx: 'claw' },
     ],
   },
 ];
 
 /** Chỉ số của 1 mod theo level (mỗi level +12%). Dùng cho cả trong trận lẫn giao diện túi đồ. */
 export function modStats(def, level = 1) {
-  const k = 1 + 0.12 * (level - 1);
+  const k = 1 + BALANCE.levelGrowth * (level - 1);
   return { maxHp: Math.round(def.hp * k), atk: def.atk * k, defense: def.defense * k, spd: def.spd * k };
 }
 
@@ -181,7 +190,7 @@ export class ModLibrary {
 
 /** 1 con mod đang có mặt trong thế giới (hoang dã hoặc do người chơi triệu hồi). */
 export class ModActor {
-  constructor(def, root, animations, { level = 1, owner = 'wild' } = {}) {
+  constructor(def, root, animations, { level = 1, owner = 'wild', label = true } = {}) {
     this.def = def;
     this.level = level;
     this.owner = owner;
@@ -217,6 +226,7 @@ export class ModActor {
     this.loopCurrent = null;
     this.once = null;
     this.label = null;
+    this.emerging = null;
 
     // Mỗi con có material riêng để nhấp nháy đỏ / mờ dần mà không ảnh hưởng con khác
     this.materials = [];
@@ -233,7 +243,7 @@ export class ModActor {
     });
 
     if (animations.length > 0) this.setupAnimations(root, animations);
-    this.buildLabel();
+    if (label) this.buildLabel();
   }
 
   get name() {
@@ -332,6 +342,16 @@ export class ModActor {
     if (instant) this.group.rotation.y = this.targetYaw;
   }
 
+  /**
+   * Chui lên khỏi mặt đất (dùng với cổng sao): thân mod đi từ dưới đất lên; phần còn dưới mặt đất bị địa hình che
+   * nên trông như đang trèo ra khỏi cổng. Xong thì hiện lại nhãn tên.
+   */
+  emerge(dur = 1.1, depth = null) {
+    this.emerging = { t: 0, dur, depth: depth ?? (this.def.height ?? 1.2) * 1.15 };
+    if (this.label) this.label.visible = false;
+    this.playOnce('spawn');
+  }
+
   spawnIn(dur = 0.5) {
     this.scale = 0;
     this.scaleAnim = { t: 0, dur, from: 0, to: 1, ease: easeOutBack };
@@ -419,12 +439,24 @@ export class ModActor {
       }
     }
     this.group.scale.setScalar(Math.max(this.scale, 0.0001));
+    let sink = 0;
+    if (this.emerging) {
+      const e = this.emerging;
+      e.t += dt;
+      const u = Math.min(1, e.t / e.dur);
+      sink = e.depth * (1 - (1 - (1 - u) ** 3)); // ra nhanh lúc đầu rồi chậm dần
+      if (u >= 1) {
+        this.emerging = null;
+        sink = 0;
+        if (this.label) this.label.visible = true;
+      }
+    }
 
     if (this.mixer && !this.once && !this.fainted) this.setLoop(this.moving ? (this.running ? 'run' : 'walk') : 'idle');
 
     // Hiệu ứng thủ tục: đặt lại rồi áp dụng mỗi frame
     const m = this.model;
-    m.position.set(0, 0, 0);
+    m.position.set(0, -sink, 0);
     m.rotation.set(0, 0, 0);
     m.scale.set(1, 1, 1);
     if (!this.fainted) {
@@ -476,71 +508,6 @@ export class ModActor {
     if (this.label) {
       this.label.material.map?.dispose();
       this.label.material.dispose();
-    }
-  }
-}
-
-/** Hiệu ứng vòng sáng + nơi "nhận nuôi" các mod đang biến mất / gục để chúng tự dọn khi xong. */
-export class Effects {
-  constructor(scene) {
-    this.scene = scene;
-    this.rings = [];
-    this.actors = [];
-    this.ringGeo = new THREE.RingGeometry(0.35, 0.5, 40).rotateX(-Math.PI / 2);
-  }
-
-  ring(pos, color = 0xffffff, size = 3) {
-    const mat = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.9,
-      side: THREE.DoubleSide,
-      depthTest: false,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const mesh = new THREE.Mesh(this.ringGeo, mat);
-    mesh.position.set(pos.x, pos.y + 0.15, pos.z);
-    mesh.renderOrder = 6;
-    this.scene.add(mesh);
-    this.rings.push({ mesh, t: 0, dur: 0.7, size });
-  }
-
-  adopt(actor) {
-    this.actors.push(actor);
-  }
-
-  /** Dọn sạch hiệu ứng và các mod đang biến mất (khi chuyển đảo). */
-  clear() {
-    for (const r of this.rings) {
-      r.mesh.removeFromParent();
-      r.mesh.material.dispose();
-    }
-    this.rings = [];
-    for (const a of this.actors) a.dispose();
-    this.actors = [];
-  }
-
-  update(dt) {
-    for (let i = this.rings.length - 1; i >= 0; i--) {
-      const r = this.rings[i];
-      r.t += dt;
-      const u = Math.min(1, r.t / r.dur);
-      r.mesh.scale.setScalar(1 + u * r.size * 2);
-      r.mesh.material.opacity = 0.9 * (1 - u);
-      if (u >= 1) {
-        r.mesh.removeFromParent();
-        r.mesh.material.dispose();
-        this.rings.splice(i, 1);
-      }
-    }
-    for (let i = this.actors.length - 1; i >= 0; i--) {
-      const a = this.actors[i];
-      a.update(dt);
-      if (a.gone) {
-        a.dispose();
-        this.actors.splice(i, 1);
-      }
     }
   }
 }
